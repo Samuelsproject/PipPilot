@@ -94,7 +94,7 @@ export class BiquoteDisplayService {
         providerName: "Biquote",
         symbol: canonicalSymbol,
         providerSymbol: null,
-        dataMode: "unknown",
+        dataMode: "unavailable",
         freshness: "unavailable",
         quote: null,
         lastSuccessfulUpdateAt: null,

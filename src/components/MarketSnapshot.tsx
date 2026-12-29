@@ -28,12 +28,14 @@ export function SnapshotValue({ symbol, data, isLoading, isError }: {
     data.symbol === symbol && data.freshness === 'fresh' && quote?.marketOpen === true &&
     quote.timestamp <= now && expires > now && Number.isFinite(quote.price) && quote.price > 0 &&
     (data.dataMode === 'live' || data.dataMode === 'delayed');
+  const feedModeUnknown = data?.providerId === 'biquote' &&
+    data.dataMode === 'unavailable' && data.freshness === 'unavailable';
   return (
     <div className="rounded-xl border border-[#1A363E] bg-[#101B20] p-3 font-mono text-xs text-[#A9BEB5]" data-testid={`snapshot-${symbol}`}>
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <strong className="text-[#E8F2EE]">{symbol || 'Market snapshot'}</strong>
         {valid ? <strong className="text-[#E8F2EE]">{quote.price.toLocaleString(undefined, { maximumFractionDigits: 6 })}</strong> :
-          <span>{isLoading ? 'Checking price…' : data?.dataMode === 'unknown' ? 'Feed mode unknown · price hidden' : data?.freshness === 'stale' ? 'Stale · price hidden' : data?.message ?? (isError ? 'Market snapshot unavailable' : 'Quote unavailable')}</span>}
+          <span>{isLoading ? 'Checking price…' : feedModeUnknown ? 'Biquote · feed mode unknown · price hidden' : data?.freshness === 'stale' ? 'Stale · price hidden' : data?.message ?? (isError ? 'Market snapshot unavailable' : 'Quote unavailable')}</span>}
       </div>
       {valid && <div className="mt-2 flex flex-wrap justify-between gap-1 text-[11px]">
         <span className={data.dataMode === 'live' ? 'text-[#42D89B]' : 'text-[#E69A36]'}>Biquote · {data.dataMode === 'live' ? 'Live' : 'Delayed'}</span>

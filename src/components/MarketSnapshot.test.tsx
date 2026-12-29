@@ -46,14 +46,15 @@ describe('market snapshot display', () => {
 
   it('hides the price and identifies an unknown feed mode', () => {
     const unknown = {
-      ...response('unknown'),
+      ...response('unavailable'),
+      providerId: 'biquote' as const,
       freshness: 'unavailable' as const,
       quote: null,
       message: 'Feed mode is unknown.',
     };
     render(<SnapshotValue symbol="XAUUSD" data={unknown} isLoading={false} isError={false} />);
 
-    expect(screen.getByText('Feed mode unknown · price hidden')).toBeTruthy();
+    expect(screen.getByText('Biquote · feed mode unknown · price hidden')).toBeTruthy();
     expect(screen.queryByText('2,350.25')).toBeNull();
     expect(screen.queryByText('Biquote · Live')).toBeNull();
     expect(screen.queryByText('Biquote · Delayed')).toBeNull();

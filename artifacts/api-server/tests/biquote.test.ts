@@ -138,8 +138,8 @@ describe('snapshot licensing',()=>{
     ['BIQUOTE_PUBLIC_DISPLAY_LICENSED','unavailable','none'],
     ['MARKET_DATA_PUBLIC_DISPLAY_ENABLED','unavailable','none'],
     ['MARKET_DATA_PUBLIC_DISPLAY_PROVIDER','unavailable','none'],
-    ['MARKET_DATA_FEED_MODE','unknown','biquote'],
-    ['BIQUOTE_LIVE_FEED_VERIFIED','unknown','biquote'],
+    ['MARKET_DATA_FEED_MODE','unavailable','biquote'],
+    ['BIQUOTE_LIVE_FEED_VERIFIED','unavailable','biquote'],
   ])('keeps public display restricted when %s is missing',async (key,dataMode,providerId)=>{
     const fetcher=vi.fn();
     const service=new BiquoteDisplayService({env:{...env,[key]:undefined},clock,fetcher});
@@ -158,7 +158,7 @@ describe('snapshot licensing',()=>{
     const result=await service.getSnapshot('XAUUSD','visitor');
     expect(result).toMatchObject({
       providerId:'biquote',
-      dataMode:'unknown',
+      dataMode:'unavailable',
       freshness:'unavailable',
       quote:null,
     });
@@ -181,7 +181,7 @@ describe('snapshot licensing',()=>{
       fetcher,
     });
     expect(await service.getSnapshot('XAUUSD','visitor'))
-      .toMatchObject({providerId:'biquote',dataMode:'unknown',quote:null});
+      .toMatchObject({providerId:'biquote',dataMode:'unavailable',freshness:'unavailable',quote:null});
     expect(fetcher).not.toHaveBeenCalled();
   });
   it('uses live classification only when the independent verification flag is set',async()=>{
@@ -192,6 +192,15 @@ describe('snapshot licensing',()=>{
     });
     expect(await service.getSnapshot('XAUUSD','visitor'))
       .toMatchObject({dataMode:'live',freshness:'fresh',quote:{price:2001}});
+  });
+  it('downgrades a verified live configuration when the provider marks a quote delayed',async()=>{
+    const service=new BiquoteDisplayService({
+      env:{...env,BIQUOTE_FEED_MODE:'live',BIQUOTE_LIVE_FEED_VERIFIED:'true'},
+      clock,
+      fetcher:async()=>Response.json({...quote,delayed:true}),
+    });
+    expect(await service.getSnapshot('XAUUSD','visitor'))
+      .toMatchObject({dataMode:'delayed',freshness:'fresh',quote:{price:2001}});
   });
   it('restricts anonymous symbols and never presents delayed data as live',async()=>{
     const service=new BiquoteDisplayService({env:{...env,BIQUOTE_FEED_MODE:'delayed'},clock,fetcher:async()=>Response.json(quote)});
