@@ -198,6 +198,87 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/MarketDataErrorResponse"
+  /workspace/market-data/snapshot/{symbol}:
+    get:
+      operationId: getWorkspaceMarketSnapshot
+      tags: [workspace]
+      summary: Get a Biquote snapshot for an approved member
+      description: Returns a licensed, freshness-checked Biquote quote for the authenticated workspace member.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: symbol
+          in: path
+          required: true
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 64
+      responses:
+        "200":
+          description: Freshness-checked provider snapshot or an explicit unavailable state
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MarketDataSnapshotResponse"
+        "400":
+          description: Unsupported or invalid symbol
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MarketDataErrorResponse"
+        "401":
+          description: Missing or invalid access token
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MembershipAccessErrorResponse"
+        "403":
+          description: Email verification or approved membership is required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MembershipAccessErrorResponse"
+        "503":
+          description: Membership authorization or market-data service is unavailable
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/MarketDataErrorResponse"
+                  - $ref: "#/components/schemas/MembershipAccessErrorResponse"
+  /market-data/landing/{symbol}:
+    get:
+      operationId: getLandingMarketSnapshot
+      tags: [workspace]
+      summary: Get an approved public landing-page market snapshot
+      description: Returns a Biquote snapshot only for a fixed public symbol allowlist and only when explicit licensing approval and feed classification are configured.
+      parameters:
+        - name: symbol
+          in: path
+          required: true
+          schema:
+            type: string
+            enum: [XAUUSD, EURUSD, US30]
+      responses:
+        "200":
+          description: Freshness-checked provider snapshot or an explicit unavailable state
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MarketDataSnapshotResponse"
+        "400":
+          description: Invalid or unsupported symbol
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MarketDataErrorResponse"
+        "503":
+          description: Market-data service is unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MarketDataErrorResponse"
   /admin/initialize:
     post:
       operationId: initializeAdmin
@@ -783,7 +864,7 @@ components:
       properties:
         providerId:
           type: string
-          enum: [none, twelvedata]
+          enum: [none, twelvedata, biquote]
         providerName:
           type: string
         connectionState:
@@ -818,6 +899,42 @@ components:
           description: Provider quote timestamp as Unix milliseconds
         marketOpen:
           type: ["boolean", "null"]
+    MarketDataSnapshotResponse:
+      type: object
+      required:
+        - providerId
+        - providerName
+        - symbol
+        - providerSymbol
+        - dataMode
+        - freshness
+        - quote
+        - lastSuccessfulUpdateAt
+        - message
+      properties:
+        providerId:
+          type: string
+          enum: [none, biquote]
+        providerName:
+          type: string
+        symbol:
+          type: string
+        providerSymbol:
+          type: ["string", "null"]
+        dataMode:
+          type: string
+          enum: [live, delayed, unavailable]
+        freshness:
+          type: string
+          enum: [fresh, stale, unavailable]
+        quote:
+          oneOf:
+            - $ref: "#/components/schemas/MarketDataQuote"
+            - type: "null"
+        lastSuccessfulUpdateAt:
+          type: ["integer", "null"]
+        message:
+          type: string
     MarketDataAnalysisResponse:
       type: object
       required:
@@ -834,7 +951,7 @@ components:
       properties:
         providerId:
           type: string
-          enum: [twelvedata]
+          enum: [twelvedata, biquote]
         providerName:
           type: string
         providerSymbol:

@@ -5,13 +5,28 @@ export interface ProviderSymbol {
   exchange?: string;
 }
 
+export type ProviderQuoteFreshnessIssue =
+  | "provider_reported_stale"
+  | "quote_too_old"
+  | "invalid_timestamp"
+  | "market_closed"
+  | "market_status_unknown";
+
 export interface ProviderQuote {
   symbol: string;
   exchange: string | null;
   price: number;
   timestamp: number;
   marketOpen: boolean | null;
+  stale?: boolean;
+  quoteAgeSeconds?: number | null;
+  freshnessIssues?: ProviderQuoteFreshnessIssue[];
+  bid?: number;
+  ask?: number;
+  spread?: number;
 }
+
+export type MarketDataProviderId = "twelvedata" | "biquote";
 
 export interface ProviderCandleSeries {
   symbol: string;
@@ -21,8 +36,8 @@ export interface ProviderCandleSeries {
 }
 
 export interface MarketDataProvider {
-  readonly id: "twelvedata";
-  readonly name: "Twelve Data";
+  readonly id: MarketDataProviderId;
+  readonly name: string;
   fetchQuote(instrument: ProviderSymbol): Promise<ProviderQuote>;
   fetchCandles(
     instrument: ProviderSymbol,
@@ -43,6 +58,7 @@ export class MarketDataProviderError extends Error {
     readonly kind: MarketDataFailureKind,
     message: string,
     readonly retryAfterSeconds: number | null = null,
+    readonly freshnessIssue?: ProviderQuoteFreshnessIssue,
   ) {
     super(message);
     this.name = "MarketDataProviderError";

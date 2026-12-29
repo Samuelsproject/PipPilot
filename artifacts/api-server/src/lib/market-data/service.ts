@@ -13,9 +13,9 @@ import { analyzeTrading } from "../trading-analysis";
 import {
   createProviderFromConfiguration,
   readMarketDataConfiguration,
+  resolveBiquoteSymbol,
   resolveTwelveDataSymbol,
   statusResponse,
-  type TwelveDataConfiguration,
 } from "./config";
 import {
   MarketDataProviderError,
@@ -157,7 +157,11 @@ function forceNoTrade(
 class ProviderUsageBudget {
   private entries: UsageEntry[] = [];
 
-  reserve(now: number, credits: number, config: TwelveDataConfiguration): number | null {
+  reserve(
+    now: number,
+    credits: number,
+    config: { creditsPerMinute: number; creditsPerDay: number },
+  ): number | null {
     const cutoff = now - 60_000;
     const utcDay = new Date(now).toISOString().slice(0, 10);
     this.entries = this.entries.filter(
@@ -303,11 +307,17 @@ export class MarketDataService {
 
     let providerSymbol: ProviderSymbol;
     try {
-      providerSymbol = resolveTwelveDataSymbol(
-        baseline.canonicalSymbol,
-        this.config.configuration.symbolMappings,
-        requestedSymbol,
-      );
+      providerSymbol = this.config.configuration.providerId === "twelvedata"
+        ? resolveTwelveDataSymbol(
+          baseline.canonicalSymbol,
+          this.config.configuration.symbolMappings,
+          requestedSymbol,
+        )
+        : resolveBiquoteSymbol(
+          baseline.canonicalSymbol,
+          this.config.configuration.symbolMappings,
+          requestedSymbol,
+        );
     } catch (error) {
       throw asServiceError(error);
     }
@@ -388,6 +398,7 @@ export class MarketDataService {
     const quoteFresh = quote != null &&
       quoteAge >= 0 &&
       quoteAge <= maxQuoteAge &&
+      quote.stale !== true &&
       sessionKnownOpen;
     const allTimeframesAvailable = TIMEFRAMES.every(
       (timeframe) => analysis.timeframes.find((item) => item.timeframe === timeframe)?.dataStatus === "available",
@@ -401,7 +412,8 @@ export class MarketDataService {
           : "stale";
     const configuredMode = this.config.configuration.feedMode;
     const dataMode: MarketDataProviderStatusResponseDataMode =
-      !anyProviderData
+      !anyProviderData ||
+      (configuredMode === "live" && freshness !== "fresh")
         ? "unavailable"
         : configuredMode;
     const canProduceCurrentSignal =
@@ -470,7 +482,9 @@ export class MarketDataService {
       : null;
 
     return {
-      providerId: "twelvedata",
+      providerId: this.config.providerId === "none"
+        ? "twelvedata"
+        : this.config.providerId,
       providerName: this.config.providerName,
       providerSymbol: providerSymbol.symbol,
       providerExchange: providerSymbol.exchange ?? quote?.exchange ?? firstSeries?.exchange ?? null,
