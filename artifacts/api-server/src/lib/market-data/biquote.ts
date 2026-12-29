@@ -466,6 +466,7 @@ function parseOhlcPayload(
   expectedSymbol: string,
   expectedInterval: BiquoteInterval,
   fetchedAt: number,
+  requestedLimit: number,
 ): BiquoteCandleSeries {
   if (!isObject(payload)) {
     throw new MarketDataProviderError(
@@ -494,6 +495,22 @@ function parseOhlcPayload(
     throw new MarketDataProviderError(
       "invalid_response",
       "Biquote OHLC response is missing bars.",
+    );
+  }
+
+  if (
+    payload.bars.length > requestedLimit + 1 ||
+    (payload.bars.length === requestedLimit + 1 &&
+      !payload.bars.some((bar) =>
+        typeof bar === "object" &&
+        bar !== null &&
+        !Array.isArray(bar) &&
+        (bar as JsonObject).isOpen === true
+      ))
+  ) {
+    throw new MarketDataProviderError(
+      "invalid_response",
+      "Biquote OHLC response exceeded the requested candle limit.",
     );
   }
 
@@ -849,7 +866,7 @@ export class BiquoteMarketDataService {
           `/${encodeURIComponent(normalized)}/ohlc?${searchParams.toString()}`,
         );
         const fetchTime = this.clock();
-        const series = parseOhlcPayload(payload, normalized, interval, fetchTime);
+        const series = parseOhlcPayload(payload, normalized, interval, fetchTime, limit);
         this.candleCache.set(cacheKey, { cachedAt: fetchTime, value: series });
         this.pruneCache(this.candleCache, this.candlesCacheTtlMs, fetchTime);
         return series;

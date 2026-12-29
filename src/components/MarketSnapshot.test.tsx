@@ -44,6 +44,21 @@ describe('market snapshot display', () => {
     expect(screen.getByText('Biquote · Delayed')).toBeTruthy();
   });
 
+  it('hides the price and identifies an unknown feed mode', () => {
+    const unknown = {
+      ...response('unknown'),
+      freshness: 'unavailable' as const,
+      quote: null,
+      message: 'Feed mode is unknown.',
+    };
+    render(<SnapshotValue symbol="XAUUSD" data={unknown} isLoading={false} isError={false} />);
+
+    expect(screen.getByText('Feed mode unknown · price hidden')).toBeTruthy();
+    expect(screen.queryByText('2,350.25')).toBeNull();
+    expect(screen.queryByText('Biquote · Live')).toBeNull();
+    expect(screen.queryByText('Biquote · Delayed')).toBeNull();
+  });
+
   it('never displays stale prices or marks them live', () => {
     const stale = { ...response('unavailable'), freshness: 'stale' as const, quote: null };
     render(<SnapshotValue symbol="XAUUSD" data={stale} isLoading={false} isError={false} />);

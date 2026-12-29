@@ -947,7 +947,7 @@ components:
           type: ["string", "null"]
         dataMode:
           type: string
-          enum: [live, delayed, unavailable]
+          enum: [live, delayed, unknown, unavailable]
         freshness:
           type: string
           enum: [fresh, stale, unavailable]

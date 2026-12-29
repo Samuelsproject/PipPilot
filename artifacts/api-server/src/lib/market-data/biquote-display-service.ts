@@ -74,13 +74,27 @@ export class BiquoteDisplayService {
     const config = audience === "member"
       ? readBiquoteMemberDisplayConfiguration(this.env)
       : readBiquotePublicDisplayConfiguration(this.env);
-    if (!config.enabled || !config.feedMode) {
+    if (!config.enabled) {
       return {
         providerId: "none",
         providerName: "Biquote",
         symbol: canonicalSymbol,
         providerSymbol: null,
         dataMode: "unavailable",
+        freshness: "unavailable",
+        quote: null,
+        lastSuccessfulUpdateAt: null,
+        message: config.message,
+      };
+    }
+
+    if (!config.feedMode) {
+      return {
+        providerId: "biquote",
+        providerName: "Biquote",
+        symbol: canonicalSymbol,
+        providerSymbol: null,
+        dataMode: "unknown",
         freshness: "unavailable",
         quote: null,
         lastSuccessfulUpdateAt: null,

@@ -358,12 +358,14 @@ export function readBiquotePublicDisplayConfiguration(
 ): BiquotePublicDisplayConfiguration {
   const feedMode = biquoteMode(env);
   const rawMappings = biquoteMappings(env.BIQUOTE_SYMBOL_MAP_JSON);
-  const enabled =
+  // Keep the external and public confirmations separate. The provider's display
+  // grant may be limited by upstream-source terms, which are not verified here.
+  const displayApproved =
     env.MARKET_DATA_PUBLIC_DISPLAY_ENABLED?.trim().toLowerCase() === "true" &&
     env.MARKET_DATA_PUBLIC_DISPLAY_PROVIDER?.trim().toLowerCase() === "biquote" &&
     env.BIQUOTE_EXTERNAL_DISPLAY_LICENSED === "true" &&
-    env.BIQUOTE_PUBLIC_DISPLAY_LICENSED?.trim().toLowerCase() === "true" &&
-    feedMode !== null &&
+    env.BIQUOTE_PUBLIC_DISPLAY_LICENSED?.trim().toLowerCase() === "true";
+  const enabled = displayApproved &&
     rawMappings !== null;
 
   if (enabled) {
@@ -371,7 +373,9 @@ export function readBiquotePublicDisplayConfiguration(
       enabled: true,
       feedMode,
       symbolMappings: mergeMappings(DEFAULT_BIQUOTE_SYMBOL_MAPPINGS, rawMappings),
-      message: "Biquote public display is configured; quote freshness is checked on every snapshot.",
+      message: feedMode
+        ? "Biquote public display is configured; quote freshness is checked on every snapshot."
+        : "Biquote feed mode is unknown. No price is displayed until delayed mode is configured or live mode is independently verified.",
     };
   }
 
@@ -388,10 +392,10 @@ export function readBiquoteMemberDisplayConfiguration(
 ): BiquotePublicDisplayConfiguration {
   const feedMode = biquoteMode(env);
   const mappings = biquoteMappings(env.BIQUOTE_SYMBOL_MAP_JSON);
-  const enabled =
+  const displayApproved =
     env.MARKET_DATA_PUBLIC_DISPLAY_PROVIDER?.trim().toLowerCase() === "biquote" &&
-    env.BIQUOTE_EXTERNAL_DISPLAY_LICENSED?.trim().toLowerCase() === "true" &&
-    feedMode !== null &&
+    env.BIQUOTE_EXTERNAL_DISPLAY_LICENSED?.trim().toLowerCase() === "true";
+  const enabled = displayApproved &&
     mappings !== null;
 
   if (enabled) {
@@ -399,7 +403,9 @@ export function readBiquoteMemberDisplayConfiguration(
       enabled: true,
       feedMode,
       symbolMappings: mergeMappings(DEFAULT_BIQUOTE_SYMBOL_MAPPINGS, mappings),
-      message: "Biquote member snapshots are configured; quote freshness is checked on every request.",
+      message: feedMode
+        ? "Biquote member snapshots are configured; quote freshness is checked on every request."
+        : "Biquote feed mode is unknown. No price is displayed until delayed mode is configured or live mode is independently verified.",
     };
   }
 

@@ -2,6 +2,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import express from 'express';
 import request from 'supertest';
+import { BiquoteMarketDataService } from '../src/lib/market-data/biquote';
 import { BiquoteProvider } from '../src/lib/market-data/biquote-provider';
 import { BiquoteDisplayService } from '../src/lib/market-data/biquote-display-service';
 import { MarketDataService } from '../src/lib/market-data/service';
@@ -72,6 +73,47 @@ describe('Biquote provider', () => {
     const data=await provider({...gold,interval:'1h',bars:[bar,{...bar,openTime:now,isOpen:true}]}).fetchCandles(gold,'1H');
     expect(data.candles).toEqual([{timestamp:bar.openTime,open:2,high:3,low:1,close:2}]);
   });
+  it('accepts one developing candle beyond the requested OHLC limit',async()=>{
+    const bars=Array.from({length:101},(_,index)=>({
+      ...bar,
+      openTime:now-(index+1)*1_800_000,
+      isOpen:index===0,
+    }));
+    const service=new BiquoteMarketDataService({
+      clock,
+      fetcher:async()=>Response.json({...gold,interval:'30m',bars}),
+    });
+    const series=await service.getCandles('XAUUSD','30m',{limit:100});
+    expect(series.candles).toHaveLength(101);
+    expect(series.completedCandles).toHaveLength(100);
+    expect(series.developingCandle).toMatchObject({timestamp:now-1_800_000,isOpen:true});
+  });
+  it('rejects OHLC responses beyond limit plus one developing candle',async()=>{
+    const bars=Array.from({length:102},(_,index)=>({
+      ...bar,
+      openTime:now-(index+1)*1_800_000,
+      isOpen:index===0,
+    }));
+    const service=new BiquoteMarketDataService({
+      clock,
+      fetcher:async()=>Response.json({...gold,interval:'30m',bars}),
+    });
+    await expect(service.getCandles('XAUUSD','30m',{limit:100}))
+      .rejects.toMatchObject({kind:'invalid_response'});
+  });
+  it('rejects the extra OHLC bar when it is not a developing candle',async()=>{
+    const bars=Array.from({length:101},(_,index)=>({
+      ...bar,
+      openTime:now-(index+1)*1_800_000,
+      isOpen:false,
+    }));
+    const service=new BiquoteMarketDataService({
+      clock,
+      fetcher:async()=>Response.json({...gold,interval:'30m',bars}),
+    });
+    await expect(service.getCandles('XAUUSD','30m',{limit:100}))
+      .rejects.toMatchObject({kind:'invalid_response'});
+  });
   it('fetches all four intervals and suppresses delayed signals',async()=>{
     const frames:Record<string,number>={'30m':1800000,'1h':3600000,'4h':14400000,'1d':86400000};
     const seen:string[]=[];
@@ -91,13 +133,65 @@ describe('Biquote provider', () => {
 });
 
 describe('snapshot licensing',()=>{
-  it.each(['BIQUOTE_EXTERNAL_DISPLAY_LICENSED','BIQUOTE_PUBLIC_DISPLAY_LICENSED','MARKET_DATA_PUBLIC_DISPLAY_ENABLED','MARKET_DATA_PUBLIC_DISPLAY_PROVIDER','MARKET_DATA_FEED_MODE','BIQUOTE_LIVE_FEED_VERIFIED'])('makes no public request without %s',async key=>{
+  it.each([
+    ['BIQUOTE_EXTERNAL_DISPLAY_LICENSED','unavailable','none'],
+    ['BIQUOTE_PUBLIC_DISPLAY_LICENSED','unavailable','none'],
+    ['MARKET_DATA_PUBLIC_DISPLAY_ENABLED','unavailable','none'],
+    ['MARKET_DATA_PUBLIC_DISPLAY_PROVIDER','unavailable','none'],
+    ['MARKET_DATA_FEED_MODE','unknown','biquote'],
+    ['BIQUOTE_LIVE_FEED_VERIFIED','unknown','biquote'],
+  ])('keeps public display restricted when %s is missing',async (key,dataMode,providerId)=>{
     const fetcher=vi.fn();
     const service=new BiquoteDisplayService({env:{...env,[key]:undefined},clock,fetcher});
     const app=express().use('/api',createPublicMarketDataRouter(service));
     const res=await request(app).get('/api/market-data/landing/XAUUSD').expect(200);
-    expect(res.body).toMatchObject({quote:null,dataMode:'unavailable'});
+    expect(res.body).toMatchObject({quote:null,dataMode,providerId});
     expect(fetcher).not.toHaveBeenCalled();
+  });
+  it('keeps an unconfigured Biquote mode unknown and does not request a quote',async()=>{
+    const fetcher=vi.fn(async()=>Response.json(quote));
+    const service=new BiquoteDisplayService({
+      env:{...env,BIQUOTE_FEED_MODE:undefined,MARKET_DATA_FEED_MODE:undefined},
+      clock,
+      fetcher,
+    });
+    const result=await service.getSnapshot('XAUUSD','visitor');
+    expect(result).toMatchObject({
+      providerId:'biquote',
+      dataMode:'unknown',
+      freshness:'unavailable',
+      quote:null,
+    });
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+  it('displays a fresh quote as delayed when delayed mode is explicitly configured',async()=>{
+    const service=new BiquoteDisplayService({
+      env:{...env,BIQUOTE_FEED_MODE:'delayed'},
+      clock,
+      fetcher:async()=>Response.json(quote),
+    });
+    expect(await service.getSnapshot('XAUUSD','visitor'))
+      .toMatchObject({dataMode:'delayed',freshness:'fresh',quote:{price:2001}});
+  });
+  it('does not classify configured live mode as live without independent verification',async()=>{
+    const fetcher=vi.fn(async()=>Response.json(quote));
+    const service=new BiquoteDisplayService({
+      env:{...env,BIQUOTE_FEED_MODE:'live',BIQUOTE_LIVE_FEED_VERIFIED:undefined},
+      clock,
+      fetcher,
+    });
+    expect(await service.getSnapshot('XAUUSD','visitor'))
+      .toMatchObject({providerId:'biquote',dataMode:'unknown',quote:null});
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+  it('uses live classification only when the independent verification flag is set',async()=>{
+    const service=new BiquoteDisplayService({
+      env:{...env,BIQUOTE_FEED_MODE:'live',BIQUOTE_LIVE_FEED_VERIFIED:'true'},
+      clock,
+      fetcher:async()=>Response.json(quote),
+    });
+    expect(await service.getSnapshot('XAUUSD','visitor'))
+      .toMatchObject({dataMode:'live',freshness:'fresh',quote:{price:2001}});
   });
   it('restricts anonymous symbols and never presents delayed data as live',async()=>{
     const service=new BiquoteDisplayService({env:{...env,BIQUOTE_FEED_MODE:'delayed'},clock,fetcher:async()=>Response.json(quote)});
