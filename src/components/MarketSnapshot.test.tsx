@@ -1,0 +1,69 @@
+import { cleanup, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it } from 'vitest';
+import type { MarketDataSnapshotResponse } from '@workspace/api-client-react';
+import { SnapshotValue } from './MarketSnapshot';
+
+const quote = {
+  symbol: 'XAUUSD',
+  exchange: 'Biquote',
+  price: 2350.25,
+  timestamp: Date.now(),
+  marketOpen: true,
+};
+
+afterEach(cleanup);
+
+function response(
+  dataMode: MarketDataSnapshotResponse['dataMode'],
+): MarketDataSnapshotResponse {
+  return {
+    providerId: 'biquote',
+    providerName: 'Biquote',
+    symbol: 'XAUUSD',
+    providerSymbol: 'XAUUSD',
+    dataMode,
+    freshness: 'fresh',
+    quote,
+    lastSuccessfulUpdateAt: quote.timestamp,
+    message: 'Snapshot ready.',
+  };
+}
+
+describe('market snapshot display', () => {
+  it('labels a current, verified quote as live', () => {
+    render(<SnapshotValue symbol="XAUUSD" data={response('live')} isLoading={false} isError={false} />);
+
+    expect(screen.getByText('2,350.25')).toBeTruthy();
+    expect(screen.getByText('Biquote · Live')).toBeTruthy();
+    expect(screen.getByText('XAUUSD')).toBeTruthy();
+  });
+
+  it('labels an explicitly delayed quote as delayed', () => {
+    render(<SnapshotValue symbol="XAUUSD" data={response('delayed')} isLoading={false} isError={false} />);
+
+    expect(screen.getByText('Biquote · Delayed')).toBeTruthy();
+  });
+
+  it('never displays stale prices or marks them live', () => {
+    const stale = { ...response('unavailable'), freshness: 'stale' as const, quote: null };
+    render(<SnapshotValue symbol="XAUUSD" data={stale} isLoading={false} isError={false} />);
+
+    expect(screen.getByText('Stale · price hidden')).toBeTruthy();
+    expect(screen.queryByText('2,350.25')).toBeNull();
+    expect(screen.queryByText('Biquote · Live')).toBeNull();
+  });
+
+  it('shows the explicit disabled-state message without a price', () => {
+    const disabled = {
+      ...response('unavailable'),
+      providerId: 'none' as const,
+      freshness: 'unavailable' as const,
+      quote: null,
+      message: 'Licensing approval is required.',
+    };
+    render(<SnapshotValue symbol="XAUUSD" data={disabled} isLoading={false} isError={false} />);
+
+    expect(screen.getByText('Licensing approval is required.')).toBeTruthy();
+    expect(screen.queryByText('2,350.25')).toBeNull();
+  });
+});

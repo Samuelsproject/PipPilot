@@ -290,8 +290,8 @@ export function readMarketDataConfiguration(
       externalDisplayLicensed: true,
       feedMode,
       symbolMappings: { ...symbolMappings },
-      // Conservative defaults match the provider's free evaluation quota.
-      // Raise only when the account's actual plan and entitlements permit it.
+      // These process-local defaults limit calls; they are not provider quota claims.
+      // Raise only after verifying the account's actual plan and entitlements.
       creditsPerMinute: boundedInteger(
         isTwelveData
           ? env.MARKET_DATA_CREDITS_PER_MINUTE

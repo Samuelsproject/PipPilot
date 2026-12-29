@@ -106,4 +106,20 @@ describe('snapshot licensing',()=>{
     const res=await request(app).get('/api/market-data/landing/XAUUSD').expect(200).expect('Cache-Control','no-store');
     expect(res.body).toMatchObject({dataMode:'delayed',quote:{price:2001}});
   });
+  it('allows explicitly licensed member snapshots without enabling anonymous display',async()=>{
+    const memberEnv = {
+      MARKET_DATA_PUBLIC_DISPLAY_PROVIDER:'biquote',
+      BIQUOTE_EXTERNAL_DISPLAY_LICENSED:'true',
+      BIQUOTE_FEED_MODE:'delayed',
+    };
+    const service = new BiquoteDisplayService({
+      env:memberEnv,
+      clock,
+      fetcher:async()=>Response.json(quote),
+    });
+    expect(await service.getSnapshot('XAUUSD','member:1','member'))
+      .toMatchObject({dataMode:'delayed',quote:{price:2001}});
+    expect(await service.getSnapshot('XAUUSD','visitor','landing'))
+      .toMatchObject({dataMode:'unavailable',quote:null});
+  });
 });
