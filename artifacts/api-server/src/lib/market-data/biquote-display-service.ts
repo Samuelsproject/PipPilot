@@ -3,8 +3,8 @@ import { BiquoteMarketDataService } from "./biquote";
 import {
   createBiquoteClient,
   sharedBiquoteClient,
+  readBiquoteMemberDisplayConfiguration,
   readBiquotePublicDisplayConfiguration,
-  readMarketDataConfiguration,
   resolveBiquoteSymbol,
 } from "./config";
 import { MarketDataProviderError } from "./types";
@@ -71,9 +71,8 @@ export class BiquoteDisplayService {
       );
     }
 
-    const member = readMarketDataConfiguration(this.env).configuration;
-    const config = audience === "member" && member?.providerId === "biquote"
-      ? { ...member, enabled: true, message: "Member snapshots enabled." }
+    const config = audience === "member"
+      ? readBiquoteMemberDisplayConfiguration(this.env)
       : readBiquotePublicDisplayConfiguration(this.env);
     if (!config.enabled || !config.feedMode) {
       return {

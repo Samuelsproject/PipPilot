@@ -200,7 +200,9 @@ function configuredFeedMode(value: string | undefined): MarketDataFeedMode | nul
 function biquoteMode(env: Record<string, string | undefined>) {
   const mode = configuredFeedMode(env.BIQUOTE_FEED_MODE ?? env.MARKET_DATA_FEED_MODE);
   // A pre-existing Twelve Data classification is not proof of a live Biquote feed.
-  return mode === "live" && env.BIQUOTE_LIVE_FEED_VERIFIED !== "true" ? null : mode;
+  const liveFeedConfirmed =
+    env.BIQUOTE_LIVE_FEED_VERIFIED?.trim().toLowerCase() === "true";
+  return mode === "live" && !liveFeedConfirmed ? null : mode;
 }
 
 function biquoteMappings(value: string | undefined) {
@@ -378,6 +380,34 @@ export function readBiquotePublicDisplayConfiguration(
     feedMode: null,
     symbolMappings: {},
     message: "Public market display is disabled until Biquote, an explicit feed classification, and licensing approval are configured.",
+  };
+}
+
+export function readBiquoteMemberDisplayConfiguration(
+  env: Record<string, string | undefined> = process.env,
+): BiquotePublicDisplayConfiguration {
+  const feedMode = biquoteMode(env);
+  const mappings = biquoteMappings(env.BIQUOTE_SYMBOL_MAP_JSON);
+  const enabled =
+    env.MARKET_DATA_PUBLIC_DISPLAY_PROVIDER?.trim().toLowerCase() === "biquote" &&
+    env.BIQUOTE_EXTERNAL_DISPLAY_LICENSED?.trim().toLowerCase() === "true" &&
+    feedMode !== null &&
+    mappings !== null;
+
+  if (enabled) {
+    return {
+      enabled: true,
+      feedMode,
+      symbolMappings: mergeMappings(DEFAULT_BIQUOTE_SYMBOL_MAPPINGS, mappings),
+      message: "Biquote member snapshots are configured; quote freshness is checked on every request.",
+    };
+  }
+
+  return {
+    enabled: false,
+    feedMode: null,
+    symbolMappings: {},
+    message: "Member market snapshots are disabled until Biquote, an explicit feed classification, and licensing approval are configured.",
   };
 }
 

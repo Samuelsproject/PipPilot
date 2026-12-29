@@ -33,7 +33,7 @@ export function SnapshotValue({ symbol, data, isLoading, isError }: {
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <strong className="text-[#E8F2EE]">{symbol || 'Market snapshot'}</strong>
         {valid ? <strong className="text-[#E8F2EE]">{quote.price.toLocaleString(undefined, { maximumFractionDigits: 6 })}</strong> :
-          <span>{isLoading ? 'Checking price…' : data?.freshness === 'stale' ? 'Stale · price hidden' : 'Quote unavailable'}</span>}
+          <span>{isLoading ? 'Checking price…' : data?.freshness === 'stale' ? 'Stale · price hidden' : data?.message ?? (isError ? 'Market snapshot unavailable' : 'Quote unavailable')}</span>}
       </div>
       {valid && <div className="mt-2 flex flex-wrap justify-between gap-1 text-[11px]">
         <span className={data.dataMode === 'live' ? 'text-[#42D89B]' : 'text-[#E69A36]'}>Biquote · {data.dataMode === 'live' ? 'Live' : 'Delayed'}</span>
@@ -56,7 +56,9 @@ export function MemberSnapshot({ instrument }: { instrument: string }) {
   const enabled = allowed && Boolean(session?.access_token && session.user?.id);
   const query = useGetWorkspaceMarketSnapshot(allowed ? symbol : '', {
     query: { ...polling, enabled, queryKey: ['member-snapshot', session?.user?.id, symbol] },
-    request: { headers: { Authorization: `Bearer ${session?.access_token}` } },
+    request: session?.access_token
+      ? { headers: { Authorization: `Bearer ${session.access_token}` } }
+      : undefined,
   });
   return <SnapshotValue symbol={symbol.replace(/[^A-Z0-9]/g, '')} data={enabled ? query.data : undefined} isLoading={query.isLoading} isError={query.isError} />;
 }

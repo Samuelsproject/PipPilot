@@ -483,7 +483,7 @@ function parseOhlcPayload(
   }
 
   const returnedInterval = stringValue(payload.interval)?.toLowerCase();
-  if (returnedInterval !== expectedInterval) {
+  if (returnedInterval && returnedInterval !== expectedInterval) {
     throw new MarketDataProviderError(
       "invalid_response",
       "Biquote returned OHLC bars for a different interval than requested.",
