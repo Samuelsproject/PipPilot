@@ -1,3 +1,4 @@
+import { MemberSnapshot } from '../../components/MarketSnapshot';
 import { useEffect, useRef, useState } from "react";
 import {
   useAnalyzeMarketData,
@@ -235,6 +236,7 @@ export const TradingPage = () => {
           {marketDataStatus.data?.message ?? "Provider status is unavailable. CSV imports remain available."}
         </p>
       </header>
+      <MemberSnapshot instrument={symbol} />
 
       <section className="rounded-2xl border border-[#1A363E] bg-[#152B30] p-4 sm:p-5">
         <div className="grid gap-4 lg:grid-cols-[minmax(220px,0.8fr)_2fr]">

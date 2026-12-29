@@ -19,6 +19,7 @@ export interface ProviderQuote {
   timestamp: number;
   marketOpen: boolean | null;
   stale?: boolean;
+  delayed?: boolean;
   quoteAgeSeconds?: number | null;
   freshnessIssues?: ProviderQuoteFreshnessIssue[];
   bid?: number;

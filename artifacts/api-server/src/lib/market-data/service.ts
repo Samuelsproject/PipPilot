@@ -211,7 +211,7 @@ export class MarketDataService {
     this.config = readMarketDataConfiguration(this.env);
     this.provider = options.provider !== undefined
       ? options.provider
-      : createProviderFromConfiguration(this.config.configuration, options.fetcher);
+      : createProviderFromConfiguration(this.config.configuration, options.fetcher, this.clock, this.env);
   }
 
   getStatus(): MarketDataProviderStatusResponse {
@@ -278,7 +278,7 @@ export class MarketDataService {
     requestedSymbol: string,
     userId: string,
   ): Promise<MarketDataAnalysisResponse> {
-    const now = this.clock();
+    let now = this.clock();
     if (!this.config.configuration || !this.provider) {
       throw new MarketDataServiceError(
         503,
@@ -375,6 +375,7 @@ export class MarketDataService {
       ) this.cache.set(cacheKey, bundle);
     }
 
+    now = this.clock();
     const quote = bundle?.quote ?? null;
     const series = bundle?.series ?? {};
     const timeframes: TradingAnalysisInputTimeframes = {};
@@ -389,7 +390,7 @@ export class MarketDataService {
     );
 
     const quoteAge = quote == null ? Number.POSITIVE_INFINITY : now - quote.timestamp;
-    const maxQuoteAge = baseline.marketSchedule === "continuous_24_7"
+    const maxQuoteAge = this.provider.id === "biquote" || baseline.marketSchedule === "continuous_24_7"
       ? CRYPTO_QUOTE_MAX_AGE_MS
       : FRESH_QUOTE_MAX_AGE_MS;
     const sessionKnownOpen = baseline.marketSchedule === "continuous_24_7"
@@ -399,6 +400,7 @@ export class MarketDataService {
       quoteAge >= 0 &&
       quoteAge <= maxQuoteAge &&
       quote.stale !== true &&
+      (quote.quoteAgeSeconds == null || quote.quoteAgeSeconds * 1000 + now - bundle.cachedAt <= maxQuoteAge) &&
       sessionKnownOpen;
     const allTimeframesAvailable = TIMEFRAMES.every(
       (timeframe) => analysis.timeframes.find((item) => item.timeframe === timeframe)?.dataStatus === "available",
@@ -410,7 +412,7 @@ export class MarketDataService {
         : quoteFresh && allTimeframesAvailable && analysis.marketFreshness === "fresh"
           ? "fresh"
           : "stale";
-    const configuredMode = this.config.configuration.feedMode;
+    const configuredMode = quote?.delayed ? "delayed" : this.config.configuration.feedMode;
     const dataMode: MarketDataProviderStatusResponseDataMode =
       !anyProviderData ||
       (configuredMode === "live" && freshness !== "fresh")
@@ -482,9 +484,7 @@ export class MarketDataService {
       : null;
 
     return {
-      providerId: this.config.providerId === "none"
-        ? "twelvedata"
-        : this.config.providerId,
+      providerId: this.provider.id,
       providerName: this.config.providerName,
       providerSymbol: providerSymbol.symbol,
       providerExchange: providerSymbol.exchange ?? quote?.exchange ?? firstSeries?.exchange ?? null,

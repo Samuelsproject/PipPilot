@@ -3,7 +3,7 @@ import {
   MarketDataProviderError,
   type ProviderQuoteFreshnessIssue,
 } from "./types";
-import { MAX_QUOTE_CLOCK_SKEW_MS } from "./freshness";
+import { MAX_QUOTE_AGE_MS, MAX_QUOTE_CLOCK_SKEW_MS } from "./freshness";
 
 export const BIQUOTE_BASE_URL = "https://biquote.io/api";
 
@@ -44,6 +44,7 @@ export interface BiquoteQuote {
   quoteAgeSeconds: number | null;
   stale: boolean;
   providerReportedStale: boolean;
+  delayed: boolean;
   freshnessIssues: ProviderQuoteFreshnessIssue[];
   marketState: BiquoteMarketState;
   marketOpen: boolean | null;
@@ -56,11 +57,6 @@ export interface BiquoteQuote {
   volumeInterpretation: "none";
 }
 
-export interface BiquoteLatestQuotesResult {
-  requestedSymbols: string[];
-  quotes: Record<string, BiquoteQuote>;
-  missingSymbols: string[];
-}
 
 export interface BiquoteCandle {
   timestamp: number;
@@ -118,7 +114,9 @@ interface ParsedBiquoteQuote {
   timestamp: number;
   lastQuoteAt: number;
   quoteAgeSeconds: number | null;
+  receivedAt: number;
   providerStale: boolean;
+  delayed: boolean;
   marketState: BiquoteMarketState;
   marketOpen: boolean | null;
   high: number | null;
@@ -138,12 +136,12 @@ type Fetcher = typeof fetch;
 const DEFAULT_TIMEOUT_MS = 8_000;
 const DEFAULT_QUOTE_CACHE_TTL_MS = 5_000;
 const DEFAULT_CANDLES_CACHE_TTL_MS = 15_000;
-const DEFAULT_MAX_QUOTE_AGE_MS = 120_000;
+const DEFAULT_MAX_QUOTE_AGE_MS = MAX_QUOTE_AGE_MS;
 const DEFAULT_MAX_CLOCK_SKEW_MS = MAX_QUOTE_CLOCK_SKEW_MS;
 const DEFAULT_MAX_CACHE_ENTRIES = 500;
 const DEFAULT_CANDLE_LIMIT = 100;
 const MAX_CANDLE_LIMIT = 1_000;
-const MAX_BATCH_SYMBOLS = 50;
+
 
 const SUPPORTED_INTERVAL_SET = new Set<string>(BIQUOTE_SUPPORTED_INTERVALS);
 
@@ -263,6 +261,7 @@ function normalizeDirection(value: unknown): "UP" | "DOWN" | "FLAT" | null {
 function parseQuotePayload(
   payload: unknown,
   expectedSymbol: string,
+  receivedAt: number,
 ): ParsedBiquoteQuote {
   if (!isObject(payload)) {
     throw new MarketDataProviderError(
@@ -346,6 +345,9 @@ function parseQuotePayload(
     );
   }
   const providerStale = payload.stale === true;
+  const delayed = payload.delayed === true ||
+    payload.isDelayed === true || (payload.feedMode != null && payload.feedMode !== "live") ||
+    (payload.dataMode != null && payload.dataMode !== "live");
 
   const high = payload.high !== undefined && payload.high !== null
     ? finiteNumber(payload.high)
@@ -383,7 +385,9 @@ function parseQuotePayload(
     timestamp,
     lastQuoteAt,
     quoteAgeSeconds,
+    receivedAt,
     providerStale,
+    delayed,
     marketState,
     marketOpen,
     high,
@@ -401,10 +405,10 @@ function evaluateQuoteFreshness(
 ): BiquoteQuote {
   const ageMs = now - parsed.lastQuoteAt;
   const ageExceeded = ageMs > maxQuoteAgeMs;
-  const futureTimestamp = parsed.lastQuoteAt - now > maxClockSkewMs;
+  const futureTimestamp = Math.max(parsed.lastQuoteAt, parsed.timestamp) - now > maxClockSkewMs;
   const providerAgeExceeded =
     parsed.quoteAgeSeconds != null &&
-    parsed.quoteAgeSeconds * 1_000 > maxQuoteAgeMs;
+    parsed.quoteAgeSeconds * 1_000 + now - parsed.receivedAt > maxQuoteAgeMs;
   const freshnessIssues: ProviderQuoteFreshnessIssue[] = [];
 
   if (parsed.providerStale) freshnessIssues.push("provider_reported_stale");
@@ -443,6 +447,7 @@ function evaluateQuoteFreshness(
     quoteAgeSeconds: parsed.quoteAgeSeconds,
     stale: freshness !== "fresh",
     providerReportedStale: parsed.providerStale,
+    delayed: parsed.delayed,
     freshnessIssues,
     marketState: parsed.marketState,
     marketOpen: parsed.marketOpen,
@@ -478,7 +483,7 @@ function parseOhlcPayload(
   }
 
   const returnedInterval = stringValue(payload.interval)?.toLowerCase();
-  if (returnedInterval && returnedInterval !== expectedInterval) {
+  if (returnedInterval !== expectedInterval) {
     throw new MarketDataProviderError(
       "invalid_response",
       "Biquote returned OHLC bars for a different interval than requested.",
@@ -522,7 +527,7 @@ function parseOhlcPayload(
     }
 
     if (
-      timestamp == null ||
+      timestamp == null || timestamp > fetchedAt ||
       open == null ||
       high == null ||
       low == null ||
@@ -643,10 +648,7 @@ export class BiquoteMarketDataService {
   private readonly quoteCache = new Map<string, CacheEntry<ParsedBiquoteQuote>>();
   private readonly candleCache = new Map<string, CacheEntry<BiquoteCandleSeries>>();
   private readonly inFlightQuotes = new Map<string, Promise<ParsedBiquoteQuote>>();
-  private readonly inFlightBatches = new Map<
-    string,
-    Promise<Record<string, ParsedBiquoteQuote>>
-  >();
+
   private readonly inFlightCandles = new Map<
     string,
     Promise<BiquoteCandleSeries>
@@ -704,6 +706,7 @@ export class BiquoteMarketDataService {
 
     try {
       const response = await this.fetcher(url, {
+        redirect: "error",
         headers: { Accept: "application/json" },
         signal: controller.signal,
       });
@@ -732,7 +735,8 @@ export class BiquoteMarketDataService {
 
       try {
         return await response.json();
-      } catch {
+      } catch (error) {
+        if (controller.signal.aborted) throw error;
         throw new MarketDataProviderError(
           "invalid_response",
           "Biquote returned invalid JSON.",
@@ -779,7 +783,10 @@ export class BiquoteMarketDataService {
     if (!requestPromise) {
       requestPromise = (async () => {
         const payload = await this.requestJson(`/${encodeURIComponent(normalized)}`);
-        const parsed = parseQuotePayload(payload, normalized);
+        const parsed = parseQuotePayload(payload, normalized, this.clock());
+        if (Math.max(parsed.timestamp, parsed.lastQuoteAt) > this.clock() + this.maxClockSkewMs) {
+          throw new MarketDataProviderError("invalid_response", "Future Biquote timestamp.");
+        }
         this.setCachedQuote(normalized, parsed, this.clock());
         return parsed;
       })().finally(() => {
@@ -795,117 +802,6 @@ export class BiquoteMarketDataService {
       maxQuoteAgeMs,
       this.maxClockSkewMs,
     );
-  }
-
-  async getLatestQuotes(
-    symbols: readonly string[],
-    options: GetQuoteOptions = {},
-  ): Promise<BiquoteLatestQuotesResult> {
-    const normalizedSymbols: string[] = [];
-    const seen = new Set<string>();
-    for (const rawSymbol of symbols) {
-      const normalized = normalizeBiquoteSymbol(rawSymbol);
-      if (!seen.has(normalized)) {
-        seen.add(normalized);
-        normalizedSymbols.push(normalized);
-      }
-    }
-
-    if (normalizedSymbols.length === 0) {
-      return {
-        requestedSymbols: [],
-        quotes: {},
-        missingSymbols: [],
-      };
-    }
-
-    if (normalizedSymbols.length > MAX_BATCH_SYMBOLS) {
-      throw new MarketDataProviderError(
-        "invalid_response",
-        `At most ${MAX_BATCH_SYMBOLS} symbols may be requested per batch.`,
-      );
-    }
-
-    const now = this.clock();
-    const maxQuoteAgeMs = options.maxQuoteAgeMs ?? this.defaultMaxQuoteAgeMs;
-    const resolvedParsed = new Map<string, ParsedBiquoteQuote>();
-    const toFetch: string[] = [];
-
-    for (const symbol of normalizedSymbols) {
-      const cached = options.bypassCache
-        ? null
-        : this.getCachedQuote(symbol, now);
-      if (cached) {
-        resolvedParsed.set(symbol, cached);
-      } else {
-        toFetch.push(symbol);
-      }
-    }
-
-    if (toFetch.length > 0) {
-      const batchKey = toFetch.join(",");
-      let batchPromise = this.inFlightBatches.get(batchKey);
-      if (!batchPromise) {
-        batchPromise = (async () => {
-          const searchParams = new URLSearchParams();
-          for (const symbol of toFetch) {
-            searchParams.append("symbols", symbol);
-          }
-          const payload = await this.requestJson(`/latest?${searchParams.toString()}`);
-          if (!isObject(payload)) {
-            throw new MarketDataProviderError(
-              "invalid_response",
-              "The Biquote batch quote response is invalid.",
-            );
-          }
-
-          const fetchedMap: Record<string, ParsedBiquoteQuote> = {};
-          const fetchTime = this.clock();
-          for (const requestedSymbol of toFetch) {
-            const rawEntry = payload[requestedSymbol];
-            if (rawEntry === undefined || rawEntry === null) {
-              continue;
-            }
-            const parsed = parseQuotePayload(rawEntry, requestedSymbol);
-            fetchedMap[requestedSymbol] = parsed;
-            this.setCachedQuote(requestedSymbol, parsed, fetchTime);
-          }
-          return fetchedMap;
-        })().finally(() => {
-          this.inFlightBatches.delete(batchKey);
-        });
-        this.inFlightBatches.set(batchKey, batchPromise);
-      }
-
-      const fetched = await batchPromise;
-      for (const [symbol, parsed] of Object.entries(fetched)) {
-        resolvedParsed.set(symbol, parsed);
-      }
-    }
-
-    const evaluationTime = this.clock();
-    const quotes: Record<string, BiquoteQuote> = {};
-    const missingSymbols: string[] = [];
-
-    for (const symbol of normalizedSymbols) {
-      const parsed = resolvedParsed.get(symbol);
-      if (!parsed) {
-        missingSymbols.push(symbol);
-        continue;
-      }
-      quotes[symbol] = evaluateQuoteFreshness(
-        parsed,
-        evaluationTime,
-        maxQuoteAgeMs,
-        this.maxClockSkewMs,
-      );
-    }
-
-    return {
-      requestedSymbols: normalizedSymbols,
-      quotes,
-      missingSymbols,
-    };
   }
 
   async getCandles(

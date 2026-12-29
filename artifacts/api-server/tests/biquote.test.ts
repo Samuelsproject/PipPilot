@@ -1,0 +1,109 @@
+// @vitest-environment node
+import { describe, expect, it, vi } from 'vitest';
+import express from 'express';
+import request from 'supertest';
+import { BiquoteProvider } from '../src/lib/market-data/biquote-provider';
+import { BiquoteDisplayService } from '../src/lib/market-data/biquote-display-service';
+import { MarketDataService } from '../src/lib/market-data/service';
+import { createPublicMarketDataRouter } from '../src/routes/public-market-data';
+import { createProviderFromConfiguration, readMarketDataConfiguration, resolveBiquoteSymbol } from '../src/lib/market-data/config';
+
+const now = Date.UTC(2026, 11, 21, 12);
+const clock = () => now;
+const gold = { symbol: 'XAUUSD' };
+const quote = { ...gold, bid: 2000, ask: 2002, timestamp: now, marketState: 'open', stale: false };
+const env = {
+  MARKET_DATA_PROVIDER: 'biquote', BIQUOTE_EXTERNAL_DISPLAY_LICENSED: 'true',
+  MARKET_DATA_PUBLIC_DISPLAY_ENABLED: 'true', MARKET_DATA_PUBLIC_DISPLAY_PROVIDER: 'biquote',
+  BIQUOTE_PUBLIC_DISPLAY_LICENSED: 'true', MARKET_DATA_FEED_MODE: 'live', BIQUOTE_LIVE_FEED_VERIFIED: 'true',
+};
+const bar = { openTime: now - 3600000, open: 2, high: 3, low: 1, close: 2, volume: 0, isOpen: false };
+function provider(payload: unknown) {
+  return new BiquoteProvider({ clock, fetcher: async () => Response.json(payload) });
+}
+
+describe('Biquote provider', () => {
+  it('keeps explicit provider selection independent of landing display', async () => {
+    const fetcher = vi.fn(async () => Response.json({symbol:'XAU/USD',close:2000,timestamp:now,is_market_open:true}));
+    const config = readMarketDataConfiguration({...env, MARKET_DATA_PROVIDER:'twelvedata', TWELVE_DATA_API_KEY:'fixture',MARKET_DATA_EXTERNAL_DISPLAY_LICENSED:'true'});
+    const adapter = createProviderFromConfiguration(config.configuration, fetcher);
+    expect(adapter?.id).toBe('twelvedata');
+    expect((await adapter?.fetchQuote({symbol:'XAU/USD'}))?.price).toBe(2000);
+    expect(createProviderFromConfiguration(readMarketDataConfiguration({...env, MARKET_DATA_PROVIDER:'none'}).configuration)).toBeNull();
+    expect(readMarketDataConfiguration({...env,BIQUOTE_SYMBOL_MAP_JSON:'{"XAUUSD":"../bad"}'}).configuration).toBeNull();
+    expect(resolveBiquoteSymbol('EUR/USD').symbol).toBe('EURUSD');
+    expect(() => resolveBiquoteSymbol('US100')).toThrow();
+    expect(() => resolveBiquoteSymbol('XAUUSD',{},'XAUUSDm')).toThrow();
+    expect(resolveBiquoteSymbol('XAUUSD',{XAUUSDM:gold},'XAUUSDm')).toEqual(gold);
+  });
+  it.each([{}, {bid:-1}, {ask:1999}, {mid:2300}, {symbol:'BTCUSD'}, {timestamp:null}, {timestamp:now+1}, {lastQuoteAt:now+1}, {stale:'false'}])('rejects invalid quote %j', async patch => {
+    await expect(provider(Object.keys(patch).length ? {...quote,...patch} : {}).fetchQuote(gold)).rejects.toMatchObject({kind:'invalid_response'});
+  });
+  it.each([{stale:true},{timestamp:now-120001},{quoteAgeSeconds:121},{marketState:'closed'},{marketState:null}])('hides unverified price %j',async patch=>{
+    const service = new BiquoteDisplayService({env,clock,fetcher:async()=>Response.json({...quote,...patch})});
+    expect(await service.getSnapshot('XAUUSD','visitor')).toMatchObject({quote:null,dataMode:'unavailable',freshness:'stale'});
+  });
+  it('deduplicates HTTP calls and checks freshness again on cache hits',async()=>{
+    let t=now;
+    const fetcher=vi.fn(async (url:RequestInfo | URL)=>{
+      expect(String(url)).toBe('https://biquote.io/api/XAUUSD');
+      return Response.json({...quote,timestamp:now-119000});
+    });
+    const service=new BiquoteDisplayService({env,clock:()=>t,fetcher});
+    const read=()=>service.getSnapshot('XAUUSD','visitor');
+    const [first]=await Promise.all([read(),read()]);
+    expect(first).toMatchObject({dataMode:'live',quote:{price:2001}});
+    t+=2000;
+    expect((await read()).quote).toBeNull();
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+  it.each([[429,'rate_limited'],[404,'unsupported_symbol'],[503,'unavailable'],[200,'invalid_response']])('handles HTTP %s',async (status,kind)=>{
+    const adapter=new BiquoteProvider({fetcher:async()=>new Response('not JSON',{status})});
+    await expect(adapter.fetchQuote(gold)).rejects.toMatchObject({kind});
+  });
+  it('aborts a slow request',async()=>{
+    const adapter=new BiquoteProvider({timeoutMs:5,fetcher:async(_,init)=>new Promise<Response>((_,reject)=>init?.signal?.addEventListener('abort',()=>reject(new Error())))});
+    await expect(adapter.fetchQuote(gold)).rejects.toMatchObject({kind:'timeout'});
+  });
+  it.each([{bars:[{...bar,high:1}]},{bars:[bar,bar]},{bars:[{...bar,isOpen:null}]},{bars:[{...bar,volume:-1}]},{interval:'1d'},{symbol:'US30'}])('rejects malformed OHLC %j',async patch=>{
+    await expect(provider({...gold,interval:'1h',bars:[bar],...patch}).fetchCandles(gold,'1H')).rejects.toMatchObject({kind:'invalid_response'});
+  });
+  it('only passes completed candles to analysis and omits zero traded volume',async()=>{
+    const data=await provider({...gold,interval:'1h',bars:[bar,{...bar,openTime:now,isOpen:true}]}).fetchCandles(gold,'1H');
+    expect(data.candles).toEqual([{timestamp:bar.openTime,open:2,high:3,low:1,close:2}]);
+  });
+  it('fetches all four intervals and suppresses delayed signals',async()=>{
+    const frames:Record<string,number>={'30m':1800000,'1h':3600000,'4h':14400000,'1d':86400000};
+    const seen:string[]=[];
+    const service=new MarketDataService({env,clock,fetcher:async input=>{
+      const url=new URL(String(input));
+      if(url.pathname==='/api/XAUUSD')return Response.json({...quote,delayed:true});
+      expect(url.pathname).toBe('/api/XAUUSD/ohlc');
+      const interval=url.searchParams.get('interval')!;
+      seen.push(interval);
+      const step=frames[interval];
+      return Response.json({...gold,interval,bars:Array.from({length:60},(_,i)=>({...bar,openTime:Math.floor(now/step)*step-(60-i)*step}))});
+    }});
+    const result=await service.analyze('XAUUSD','member');
+    expect(seen.sort()).toEqual(['1d','1h','30m','4h']);
+    expect(result).toMatchObject({providerId:'biquote',dataMode:'delayed',analysis:{dataSource:'provider_delayed',signal:{decision:'NO_TRADE'}}});
+  });
+});
+
+describe('snapshot licensing',()=>{
+  it.each(['BIQUOTE_EXTERNAL_DISPLAY_LICENSED','BIQUOTE_PUBLIC_DISPLAY_LICENSED','MARKET_DATA_PUBLIC_DISPLAY_ENABLED','MARKET_DATA_PUBLIC_DISPLAY_PROVIDER','MARKET_DATA_FEED_MODE','BIQUOTE_LIVE_FEED_VERIFIED'])('makes no public request without %s',async key=>{
+    const fetcher=vi.fn();
+    const service=new BiquoteDisplayService({env:{...env,[key]:undefined},clock,fetcher});
+    const app=express().use('/api',createPublicMarketDataRouter(service));
+    const res=await request(app).get('/api/market-data/landing/XAUUSD').expect(200);
+    expect(res.body).toMatchObject({quote:null,dataMode:'unavailable'});
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+  it('restricts anonymous symbols and never presents delayed data as live',async()=>{
+    const service=new BiquoteDisplayService({env:{...env,BIQUOTE_FEED_MODE:'delayed'},clock,fetcher:async()=>Response.json(quote)});
+    const app=express().use('/api',createPublicMarketDataRouter(service));
+    await request(app).get('/api/market-data/landing/BTCUSD').expect(400);
+    const res=await request(app).get('/api/market-data/landing/XAUUSD').expect(200).expect('Cache-Control','no-store');
+    expect(res.body).toMatchObject({dataMode:'delayed',quote:{price:2001}});
+  });
+});

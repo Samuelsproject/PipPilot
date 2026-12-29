@@ -378,7 +378,8 @@ describe("provider-backed analysis service", () => {
     expect(response.freshness).toBe("stale");
     expect(response.analysis.currentPrice).toBeNull();
     expect(response.analysis.signal.decision).toBe("NO_TRADE");
-    expect(response.analysis.dataSource).toBe("provider_live");
+    expect(response.dataMode).toBe("unavailable");
+    expect(response.analysis.dataSource).toBe("unavailable");
   });
 
   it("marks stale provider candles stale after timezone normalization", async () => {

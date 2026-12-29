@@ -33,6 +33,7 @@ import type {
   MarketDataAnalysisResponse,
   MarketDataErrorResponse,
   MarketDataProviderStatusResponse,
+  MarketDataSnapshotResponse,
   MembershipAccessErrorResponse,
   MembershipUpdateInput,
   MembershipUpdateResponse,
@@ -553,6 +554,210 @@ export const useAnalyzeMarketData = <TError = ErrorType<MarketDataErrorResponse 
       > => {
       return useMutation(getAnalyzeMarketDataMutationOptions(options), queryClient);
     }
+
+export const getGetWorkspaceMarketSnapshotUrl = (symbol: string,) => {
+
+
+
+
+  return `/api/workspace/market-data/snapshot/${symbol}`
+}
+
+/**
+ * Returns a licensed, freshness-checked Biquote quote for the authenticated workspace member.
+ * @summary Get a Biquote snapshot for an approved member
+ */
+export const getWorkspaceMarketSnapshot = async (symbol: string, options?: Parameters<typeof customFetch>[1]): Promise<MarketDataSnapshotResponse> => {
+
+  return customFetch<MarketDataSnapshotResponse>(getGetWorkspaceMarketSnapshotUrl(symbol),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetWorkspaceMarketSnapshotQueryKey = (symbol: string,) => {
+    return [
+    `/api/workspace/market-data/snapshot/${symbol}`
+    ] as const;
+    }
+
+
+export const getGetWorkspaceMarketSnapshotQueryOptions = <TData = Awaited<ReturnType<typeof getWorkspaceMarketSnapshot>>, TError = ErrorType<MarketDataErrorResponse | MembershipAccessErrorResponse>>(symbol: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getWorkspaceMarketSnapshot>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetWorkspaceMarketSnapshotQueryKey(symbol);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getWorkspaceMarketSnapshot>>> = ({ signal }) => getWorkspaceMarketSnapshot(symbol, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: symbol !== null && symbol !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getWorkspaceMarketSnapshot>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetWorkspaceMarketSnapshotQueryResult = NonNullable<Awaited<ReturnType<typeof getWorkspaceMarketSnapshot>>>
+export type GetWorkspaceMarketSnapshotQueryError = ErrorType<MarketDataErrorResponse | MembershipAccessErrorResponse>
+
+
+export function useGetWorkspaceMarketSnapshot<TData = Awaited<ReturnType<typeof getWorkspaceMarketSnapshot>>, TError = ErrorType<MarketDataErrorResponse | MembershipAccessErrorResponse>>(
+ symbol: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getWorkspaceMarketSnapshot>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getWorkspaceMarketSnapshot>>,
+          TError,
+          Awaited<ReturnType<typeof getWorkspaceMarketSnapshot>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetWorkspaceMarketSnapshot<TData = Awaited<ReturnType<typeof getWorkspaceMarketSnapshot>>, TError = ErrorType<MarketDataErrorResponse | MembershipAccessErrorResponse>>(
+ symbol: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getWorkspaceMarketSnapshot>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getWorkspaceMarketSnapshot>>,
+          TError,
+          Awaited<ReturnType<typeof getWorkspaceMarketSnapshot>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetWorkspaceMarketSnapshot<TData = Awaited<ReturnType<typeof getWorkspaceMarketSnapshot>>, TError = ErrorType<MarketDataErrorResponse | MembershipAccessErrorResponse>>(
+ symbol: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getWorkspaceMarketSnapshot>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Get a Biquote snapshot for an approved member
+ */
+
+export function useGetWorkspaceMarketSnapshot<TData = Awaited<ReturnType<typeof getWorkspaceMarketSnapshot>>, TError = ErrorType<MarketDataErrorResponse | MembershipAccessErrorResponse>>(
+ symbol: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getWorkspaceMarketSnapshot>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetWorkspaceMarketSnapshotQueryOptions(symbol,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getGetLandingMarketSnapshotUrl = (symbol: 'XAUUSD' | 'EURUSD' | 'US30',) => {
+
+
+
+
+  return `/api/market-data/landing/${symbol}`
+}
+
+/**
+ * Returns a Biquote snapshot only for a fixed public symbol allowlist and only when explicit licensing approval and feed classification are configured.
+ * @summary Get an approved public landing-page market snapshot
+ */
+export const getLandingMarketSnapshot = async (symbol: 'XAUUSD' | 'EURUSD' | 'US30', options?: Parameters<typeof customFetch>[1]): Promise<MarketDataSnapshotResponse> => {
+
+  return customFetch<MarketDataSnapshotResponse>(getGetLandingMarketSnapshotUrl(symbol),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetLandingMarketSnapshotQueryKey = (symbol: 'XAUUSD' | 'EURUSD' | 'US30',) => {
+    return [
+    `/api/market-data/landing/${symbol}`
+    ] as const;
+    }
+
+
+export const getGetLandingMarketSnapshotQueryOptions = <TData = Awaited<ReturnType<typeof getLandingMarketSnapshot>>, TError = ErrorType<MarketDataErrorResponse>>(symbol: 'XAUUSD' | 'EURUSD' | 'US30', options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getLandingMarketSnapshot>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetLandingMarketSnapshotQueryKey(symbol);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getLandingMarketSnapshot>>> = ({ signal }) => getLandingMarketSnapshot(symbol, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: symbol !== null && symbol !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getLandingMarketSnapshot>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetLandingMarketSnapshotQueryResult = NonNullable<Awaited<ReturnType<typeof getLandingMarketSnapshot>>>
+export type GetLandingMarketSnapshotQueryError = ErrorType<MarketDataErrorResponse>
+
+
+export function useGetLandingMarketSnapshot<TData = Awaited<ReturnType<typeof getLandingMarketSnapshot>>, TError = ErrorType<MarketDataErrorResponse>>(
+ symbol: 'XAUUSD' | 'EURUSD' | 'US30', options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getLandingMarketSnapshot>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getLandingMarketSnapshot>>,
+          TError,
+          Awaited<ReturnType<typeof getLandingMarketSnapshot>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetLandingMarketSnapshot<TData = Awaited<ReturnType<typeof getLandingMarketSnapshot>>, TError = ErrorType<MarketDataErrorResponse>>(
+ symbol: 'XAUUSD' | 'EURUSD' | 'US30', options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getLandingMarketSnapshot>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getLandingMarketSnapshot>>,
+          TError,
+          Awaited<ReturnType<typeof getLandingMarketSnapshot>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetLandingMarketSnapshot<TData = Awaited<ReturnType<typeof getLandingMarketSnapshot>>, TError = ErrorType<MarketDataErrorResponse>>(
+ symbol: 'XAUUSD' | 'EURUSD' | 'US30', options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getLandingMarketSnapshot>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Get an approved public landing-page market snapshot
+ */
+
+export function useGetLandingMarketSnapshot<TData = Awaited<ReturnType<typeof getLandingMarketSnapshot>>, TError = ErrorType<MarketDataErrorResponse>>(
+ symbol: 'XAUUSD' | 'EURUSD' | 'US30', options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getLandingMarketSnapshot>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetLandingMarketSnapshotQueryOptions(symbol,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
 
 export const getInitializeAdminUrl = () => {
 

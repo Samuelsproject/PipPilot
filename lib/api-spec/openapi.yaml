@@ -239,6 +239,18 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/MembershipAccessErrorResponse"
+        "429":
+          description: Snapshot request limit reached
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MarketDataErrorResponse"
+        "504":
+          description: Provider timeout
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MarketDataErrorResponse"
         "503":
           description: Membership authorization or market-data service is unavailable
           content:
@@ -269,6 +281,18 @@ paths:
                 $ref: "#/components/schemas/MarketDataSnapshotResponse"
         "400":
           description: Invalid or unsupported symbol
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MarketDataErrorResponse"
+        "429":
+          description: Snapshot request limit reached
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MarketDataErrorResponse"
+        "504":
+          description: Provider timeout
           content:
             application/json:
               schema:

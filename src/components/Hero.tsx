@@ -1,3 +1,4 @@
+import { LandingSnapshot } from './MarketSnapshot';
 import React, { useState } from 'react';
 import { 
   ArrowRight, 
@@ -116,7 +117,7 @@ export const Hero: React.FC<HeroProps> = ({ onNavigate }) => {
                 <div className="hidden sm:block h-4 w-[1px] bg-[#1A363E]" />
                 <span className="text-xs font-mono font-medium text-[#E8F2EE] flex items-center gap-1.5">
                   <Activity className="w-3.5 h-3.5 text-[#16A36A]" />
-                  PipPilot Engine v2.4 <span className="text-[#A9BEB5] font-normal">• Live Market Context</span>
+                  PipPilot Engine v2.4 <span className="text-[#A9BEB5] font-normal">• Market snapshot</span>
                 </span>
               </div>
 
@@ -147,6 +148,8 @@ export const Hero: React.FC<HeroProps> = ({ onNavigate }) => {
               </button>
             </div>
 
+            <div className="px-4 pt-4 sm:px-6"><LandingSnapshot asset={selectedAsset} /></div>
+            <p className="px-4 pt-4 text-xs text-[#A9BEB5] sm:px-6">Illustrative chart and setup below · sample figures, not provider analysis</p>
             {/* Mockup Dashboard Content Grid */}
             <div className="p-4 sm:p-6 grid grid-cols-1 lg:grid-cols-12 gap-6">
               {/* Left / Center: Interactive Simulated Chart Area (7 Cols) */}

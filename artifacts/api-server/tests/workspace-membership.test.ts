@@ -122,6 +122,7 @@ describe("server-enforced workspace membership", () => {
       "/api/workspace/backtesting",
       "/api/workspace/records",
       "/api/workspace/market-data/status",
+      "/api/workspace/market-data/snapshot/XAUUSD",
     ];
 
     for (const path of protectedPaths) {

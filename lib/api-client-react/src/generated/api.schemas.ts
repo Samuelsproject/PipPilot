@@ -395,6 +395,7 @@ export type MarketDataProviderStatusResponseProviderId = typeof MarketDataProvid
 export const MarketDataProviderStatusResponseProviderId = {
   none: 'none',
   twelvedata: 'twelvedata',
+  biquote: 'biquote',
 } as const;
 
 export type MarketDataProviderStatusResponseConnectionState = typeof MarketDataProviderStatusResponseConnectionState[keyof typeof MarketDataProviderStatusResponseConnectionState];
@@ -452,11 +453,52 @@ export interface MarketDataQuote {
   marketOpen: boolean | null;
 }
 
+export type MarketDataSnapshotResponseProviderId = typeof MarketDataSnapshotResponseProviderId[keyof typeof MarketDataSnapshotResponseProviderId];
+
+
+export const MarketDataSnapshotResponseProviderId = {
+  none: 'none',
+  biquote: 'biquote',
+} as const;
+
+export type MarketDataSnapshotResponseDataMode = typeof MarketDataSnapshotResponseDataMode[keyof typeof MarketDataSnapshotResponseDataMode];
+
+
+export const MarketDataSnapshotResponseDataMode = {
+  live: 'live',
+  delayed: 'delayed',
+  unavailable: 'unavailable',
+} as const;
+
+export type MarketDataSnapshotResponseFreshness = typeof MarketDataSnapshotResponseFreshness[keyof typeof MarketDataSnapshotResponseFreshness];
+
+
+export const MarketDataSnapshotResponseFreshness = {
+  fresh: 'fresh',
+  stale: 'stale',
+  unavailable: 'unavailable',
+} as const;
+
+export interface MarketDataSnapshotResponse {
+  providerId: MarketDataSnapshotResponseProviderId;
+  providerName: string;
+  symbol: string;
+  /** @nullable */
+  providerSymbol: string | null;
+  dataMode: MarketDataSnapshotResponseDataMode;
+  freshness: MarketDataSnapshotResponseFreshness;
+  quote: MarketDataQuote | null;
+  /** @nullable */
+  lastSuccessfulUpdateAt: number | null;
+  message: string;
+}
+
 export type MarketDataAnalysisResponseProviderId = typeof MarketDataAnalysisResponseProviderId[keyof typeof MarketDataAnalysisResponseProviderId];
 
 
 export const MarketDataAnalysisResponseProviderId = {
   twelvedata: 'twelvedata',
+  biquote: 'biquote',
 } as const;
 
 export type MarketDataAnalysisResponseDataMode = typeof MarketDataAnalysisResponseDataMode[keyof typeof MarketDataAnalysisResponseDataMode];

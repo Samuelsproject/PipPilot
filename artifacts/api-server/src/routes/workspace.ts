@@ -7,7 +7,7 @@ import {
   GetWorkspaceMarketSnapshotParams,
   GetMarketDataStatusResponse,
   GetWorkspaceAccessResponse,
-  MarketDataSnapshotResponse,
+  GetWorkspaceMarketSnapshotResponse,
 } from "@workspace/api-zod";
 import { createRequireApprovedMembership } from "../middlewares/require-membership";
 import type { MembershipClientProvider } from "../middlewares/require-membership";
@@ -21,6 +21,7 @@ import {
   BiquoteDisplayService,
   defaultBiquoteDisplayService,
 } from "../lib/market-data/biquote-display-service";
+import { sendProviderError } from "./public-market-data";
 import { MarketDataProviderError } from "../lib/market-data/types";
 
 const defaultMarketDataService = createDefaultMarketDataService();
@@ -107,42 +108,15 @@ export function createWorkspaceRouter(
         const snapshot = await displayService.getSnapshot(
           params.data.symbol,
           `member:${userId}`,
+          "member",
         );
-        res.json(MarketDataSnapshotResponse.parse(snapshot));
+        res.json(GetWorkspaceMarketSnapshotResponse.parse(snapshot));
       } catch (error) {
         req.log?.warn(
           { providerCode: error instanceof MarketDataProviderError ? error.kind : "unexpected" },
           "Workspace Biquote snapshot request was not completed",
         );
-        if (error instanceof MarketDataProviderError) {
-          const statusCode = error.kind === "unsupported_symbol"
-            ? 400
-            : error.kind === "timeout"
-              ? 504
-              : error.kind === "rate_limited"
-                ? 429
-                : 503;
-          const code = error.kind === "unsupported_symbol"
-            ? "SYMBOL_UNSUPPORTED"
-            : error.kind === "timeout"
-              ? "PROVIDER_TIMEOUT"
-              : error.kind === "rate_limited"
-                ? "REQUEST_RATE_LIMITED"
-                : error.kind === "invalid_response"
-                  ? "PROVIDER_DATA_INVALID"
-                  : "PROVIDER_UNAVAILABLE";
-          res.status(statusCode).json({
-            code,
-            error: error.message,
-            retryAfterSeconds: error.retryAfterSeconds,
-          });
-          return;
-        }
-        res.status(503).json({
-          code: "PROVIDER_UNAVAILABLE",
-          error: "Market data is temporarily unavailable.",
-          retryAfterSeconds: null,
-        });
+        sendProviderError(res, error);
       }
     },
   );

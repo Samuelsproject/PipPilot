@@ -1,7 +1,7 @@
 import { Router, type IRouter, type Response } from "express";
 import {
   GetLandingMarketSnapshotParams,
-  MarketDataSnapshotResponse,
+  GetLandingMarketSnapshotResponse,
 } from "@workspace/api-zod";
 import {
   BiquoteDisplayService,
@@ -10,7 +10,7 @@ import {
 import { MarketDataProviderError } from "../lib/market-data/types";
 
 const LANDING_SYMBOLS = new Set(["XAUUSD", "EURUSD", "US30"]);
-function sendProviderError(
+export function sendProviderError(
   res: Response,
   error: unknown,
 ): void {
@@ -75,7 +75,7 @@ export function createPublicMarketDataRouter(
     res.set("Cache-Control", "no-store");
     try {
       const snapshot = await displayService.getSnapshot(symbol, `landing:${req.ip}`);
-      res.json(MarketDataSnapshotResponse.parse(snapshot));
+      res.json(GetLandingMarketSnapshotResponse.parse(snapshot));
     } catch (error) {
       req.log?.warn(
         { providerCode: error instanceof MarketDataProviderError ? error.kind : "unexpected" },

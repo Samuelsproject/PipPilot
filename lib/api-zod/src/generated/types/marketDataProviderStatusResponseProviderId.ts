@@ -12,4 +12,5 @@ export type MarketDataProviderStatusResponseProviderId = typeof MarketDataProvid
 export const MarketDataProviderStatusResponseProviderId = {
   none: 'none',
   twelvedata: 'twelvedata',
+  biquote: 'biquote',
 } as const;

@@ -49,6 +49,7 @@ export class BiquoteProvider implements MarketDataProvider {
       timestamp: quote.lastQuoteAt,
       marketOpen: quote.marketOpen,
       stale: quote.stale,
+      delayed: quote.delayed,
       quoteAgeSeconds: quote.quoteAgeSeconds,
       freshnessIssues: quote.freshnessIssues,
       bid: quote.bid,

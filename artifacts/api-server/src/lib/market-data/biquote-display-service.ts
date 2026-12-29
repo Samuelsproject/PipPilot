@@ -1,7 +1,10 @@
 import type { MarketDataSnapshotResponse } from "@workspace/api-zod";
 import { BiquoteMarketDataService } from "./biquote";
 import {
+  createBiquoteClient,
+  sharedBiquoteClient,
   readBiquotePublicDisplayConfiguration,
+  readMarketDataConfiguration,
   resolveBiquoteSymbol,
 } from "./config";
 import { MarketDataProviderError } from "./types";
@@ -26,10 +29,9 @@ export class BiquoteDisplayService {
   constructor(options: BiquoteDisplayServiceOptions = {}) {
     this.env = options.env ?? process.env;
     this.clock = options.clock ?? Date.now;
-    this.provider = options.service ?? new BiquoteMarketDataService({
-      fetcher: options.fetcher,
-      clock: this.clock,
-    });
+    this.provider = options.service ?? (options.env || options.clock || options.fetcher
+      ? createBiquoteClient(this.env, this.clock, options.fetcher ?? fetch)
+      : sharedBiquoteClient);
   }
 
   private checkCallerLimit(callerKey: string, now: number): boolean {
@@ -59,6 +61,7 @@ export class BiquoteDisplayService {
   async getSnapshot(
     requestedSymbol: string,
     callerKey: string,
+    audience: "landing" | "member" = "landing",
   ): Promise<MarketDataSnapshotResponse> {
     const canonicalSymbol = requestedSymbol.toUpperCase().replace(/[^A-Z0-9]/g, "");
     if (!canonicalSymbol || canonicalSymbol.length > 32) {
@@ -68,7 +71,10 @@ export class BiquoteDisplayService {
       );
     }
 
-    const config = readBiquotePublicDisplayConfiguration(this.env);
+    const member = readMarketDataConfiguration(this.env).configuration;
+    const config = audience === "member" && member?.providerId === "biquote"
+      ? { ...member, enabled: true, message: "Member snapshots enabled." }
+      : readBiquotePublicDisplayConfiguration(this.env);
     if (!config.enabled || !config.feedMode) {
       return {
         providerId: "none",
@@ -97,6 +103,9 @@ export class BiquoteDisplayService {
       config.symbolMappings,
       requestedSymbol,
     );
+    if (audience === "landing" && providerSymbol.symbol !== canonicalSymbol) {
+      throw new MarketDataProviderError("unsupported_symbol", "Public symbol not approved.");
+    }
     const quote = await this.provider.getQuote(providerSymbol.symbol);
     if (!quote.isFresh) {
       return {
@@ -112,25 +121,8 @@ export class BiquoteDisplayService {
       };
     }
 
-    const dataMode = config.feedMode === "live" && quote.marketOpen === true
-      ? "live"
-      : config.feedMode === "delayed"
-        ? "delayed"
-        : "unavailable";
+    const dataMode = quote.delayed ? "delayed" : config.feedMode;
 
-    if (dataMode === "unavailable") {
-      return {
-        providerId: "biquote",
-        providerName: "Biquote",
-        symbol: canonicalSymbol,
-        providerSymbol: providerSymbol.symbol,
-        dataMode: "unavailable",
-        freshness: "unavailable",
-        quote: null,
-        lastSuccessfulUpdateAt: null,
-        message: "The quote does not meet the configured conditions for a live or delayed display.",
-      };
-    }
 
     return {
       providerId: "biquote",
