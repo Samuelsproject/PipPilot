@@ -455,6 +455,9 @@ export const Features: React.FC = () => {
               <span>Core Macro Radar</span>
               <span className="text-[#16A36A]">Scheduled Monitoring</span>
             </h4>
+            <p className="text-[10px] leading-relaxed text-[#E69A36]">
+              Illustrative sample events and forecast values — not live economic-calendar data.
+            </p>
 
             <div className="space-y-2.5">
               {sampleEconomicEvents.map((evt) => (
