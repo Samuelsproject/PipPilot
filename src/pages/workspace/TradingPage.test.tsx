@@ -180,6 +180,29 @@ describe("TradingPage", () => {
     expect(screen.queryByText("Valid Setup")).toBeNull();
   });
 
+  it("shows connection health separately from delayed feed classification", () => {
+    useGetMarketDataStatusMock.mockReturnValue({
+      data: {
+        providerId: "biquote",
+        providerName: "Biquote",
+        connectionState: "connected",
+        dataMode: "delayed",
+        lastSuccessfulUpdateAt: 1_800_000_000_000,
+        supportedInstrumentClasses: ["gold", "bitcoin", "forex", "index"],
+        message: "Provider returned fresh data; source timestamps are shown with each analysis.",
+      },
+      refetch: refetchStatusMock,
+      isLoading: false,
+      isError: false,
+    });
+
+    render(<TradingPage />);
+
+    expect(screen.getByTestId("status-market-data").textContent).toBe("Connected");
+    expect(screen.getByText("Mode: delayed")).toBeTruthy();
+    expect(screen.getByText(/Provider: Biquote/)).toBeTruthy();
+  });
+
   it("uploads broker CSV candles and displays the server's explicit NO TRADE response", async () => {
     render(<TradingPage />);
     const input = screen.getByTestId("input-market-csv-30M") as HTMLInputElement;

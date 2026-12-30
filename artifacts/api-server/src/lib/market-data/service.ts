@@ -464,14 +464,17 @@ export class MarketDataService {
     };
 
     const completeFetch = quote != null &&
+      failures.length === 0 &&
       TIMEFRAMES.every((timeframe) => series[timeframe] != null);
-    if (completeFetch) {
+    const healthyConnection =
+      completeFetch &&
+      freshness === "fresh" &&
+      !biquoteModeUnknown &&
+      (configuredMode === "live" || configuredMode === "delayed");
+
+    if (healthyConnection) {
       if (!cacheHit) this.lastSuccessfulUpdateAt = now;
-      this.lastConnectionState = biquoteModeUnknown
-        ? "disconnected"
-        : freshness === "fresh" && configuredMode === "live"
-          ? "connected"
-          : "delayed";
+      this.lastConnectionState = "connected";
     } else {
       this.lastConnectionState = "disconnected";
     }
