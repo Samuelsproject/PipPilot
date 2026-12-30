@@ -1,5 +1,5 @@
 import type { MarketDataSnapshotResponse } from "@workspace/api-zod";
-import { BiquoteMarketDataService } from "./biquote";
+import { BiquoteMarketDataService, resolveBiquoteFeedMode } from "./biquote";
 import {
   createBiquoteClient,
   sharedBiquoteClient,
@@ -134,7 +134,20 @@ export class BiquoteDisplayService {
       };
     }
 
-    const dataMode = quote.delayed ? "delayed" : config.feedMode;
+    const dataMode = resolveBiquoteFeedMode(config.feedMode, quote.providerFeedMode);
+    if (!dataMode) {
+      return {
+        providerId: "biquote",
+        providerName: "Biquote",
+        symbol: canonicalSymbol,
+        providerSymbol: providerSymbol.symbol,
+        dataMode: "unavailable",
+        freshness: "unavailable",
+        quote: null,
+        lastSuccessfulUpdateAt: null,
+        message: "Biquote feed mode is unknown. No price is displayed.",
+      };
+    }
 
 
     return {

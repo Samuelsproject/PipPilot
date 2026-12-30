@@ -263,8 +263,8 @@ paths:
     get:
       operationId: getLandingMarketSnapshot
       tags: [workspace]
-      summary: Get an approved public landing-page market snapshot
-      description: Returns a Biquote snapshot only for a fixed public symbol allowlist and only when explicit licensing approval and feed classification are configured.
+      summary: Public landing-page market prices are disabled
+      description: This compatibility route validates the former landing symbol allowlist, then always returns an unavailable error. It never returns quotes or OHLC data.
       parameters:
         - name: symbol
           in: path
@@ -273,12 +273,6 @@ paths:
             type: string
             enum: [XAUUSD, EURUSD, US30]
       responses:
-        "200":
-          description: Freshness-checked provider snapshot or an explicit unavailable state
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/MarketDataSnapshotResponse"
         "400":
           description: Invalid or unsupported symbol
           content:
@@ -286,19 +280,13 @@ paths:
               schema:
                 $ref: "#/components/schemas/MarketDataErrorResponse"
         "429":
-          description: Snapshot request limit reached
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/MarketDataErrorResponse"
-        "504":
-          description: Provider timeout
+          description: Requests from this client exceeded the preserved public route limit
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/MarketDataErrorResponse"
         "503":
-          description: Market-data service is unavailable
+          description: Public market prices are disabled; no quote or OHLC data is returned
           content:
             application/json:
               schema:

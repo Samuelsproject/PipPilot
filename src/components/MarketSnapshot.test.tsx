@@ -1,7 +1,7 @@
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { MarketDataSnapshotResponse } from '@workspace/api-client-react';
-import { SnapshotValue } from './MarketSnapshot';
+import { LandingSnapshot, SnapshotValue } from './MarketSnapshot';
 
 const quote = {
   symbol: 'XAUUSD',
@@ -80,6 +80,15 @@ describe('market snapshot display', () => {
     render(<SnapshotValue symbol="XAUUSD" data={disabled} isLoading={false} isError={false} />);
 
     expect(screen.getByText('Licensing approval is required.')).toBeTruthy();
+    expect(screen.queryByText('2,350.25')).toBeNull();
+  });
+
+  it('shows a clear unavailable state on the landing page without requesting a public quote', () => {
+    render(<LandingSnapshot asset="XAU/USD" />);
+
+    expect(screen.getByRole('status').textContent)
+      .toBe('Public price display unavailable · no provider quote is shown.');
+    expect(screen.getByText('XAUUSD')).toBeTruthy();
     expect(screen.queryByText('2,350.25')).toBeNull();
   });
 });

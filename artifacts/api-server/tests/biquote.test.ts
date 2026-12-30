@@ -40,6 +40,19 @@ describe('Biquote provider', () => {
   it.each([{}, {bid:-1}, {ask:1999}, {mid:2300}, {symbol:'BTCUSD'}, {timestamp:null}, {timestamp:now+1}, {lastQuoteAt:now+1}, {stale:'false'}])('rejects invalid quote %j', async patch => {
     await expect(provider(Object.keys(patch).length ? {...quote,...patch} : {}).fetchQuote(gold)).rejects.toMatchObject({kind:'invalid_response'});
   });
+  it.each([
+    { delayed: 'false' },
+    { isDelayed: 1 },
+    { feedMode: null },
+    { feedMode: 'realtime' },
+    { dataMode: 'unknown' },
+    { feedMode: 'live', dataMode: 'delayed' },
+    { delayed: true, feedMode: 'live' },
+    { delayed: false, isDelayed: true },
+  ])('rejects malformed or conflicting provider feed metadata %j', async patch => {
+    await expect(provider({...quote,...patch}).fetchQuote(gold))
+      .rejects.toMatchObject({kind:'invalid_response'});
+  });
   it.each([{stale:true},{timestamp:now-120001},{quoteAgeSeconds:121},{marketState:'closed'},{marketState:null}])('hides unverified price %j',async patch=>{
     const service = new BiquoteDisplayService({env,clock,fetcher:async()=>Response.json({...quote,...patch})});
     expect(await service.getSnapshot('XAUUSD','visitor')).toMatchObject({quote:null,dataMode:'unavailable',freshness:'stale'});
@@ -48,7 +61,7 @@ describe('Biquote provider', () => {
     let t=now;
     const fetcher=vi.fn(async (url:RequestInfo | URL)=>{
       expect(String(url)).toBe('https://biquote.io/api/XAUUSD');
-      return Response.json({...quote,timestamp:now-119000});
+      return Response.json({...quote,feedMode:'live',timestamp:now-119000});
     });
     const service=new BiquoteDisplayService({env,clock:()=>t,fetcher});
     const read=()=>service.getSnapshot('XAUUSD','visitor');
@@ -130,23 +143,66 @@ describe('Biquote provider', () => {
     expect(seen.sort()).toEqual(['1d','1h','30m','4h']);
     expect(result).toMatchObject({providerId:'biquote',dataMode:'delayed',analysis:{dataSource:'provider_delayed',signal:{decision:'NO_TRADE'}}});
   });
+  it('does not expose a live price or signal when provider feed mode is missing',async()=>{
+    const frames:Record<string,number>={'30m':1800000,'1h':3600000,'4h':14400000,'1d':86400000};
+    const service=new MarketDataService({env,clock,fetcher:async input=>{
+      const url=new URL(String(input));
+      if(url.pathname==='/api/XAUUSD')return Response.json(quote);
+      const interval=url.searchParams.get('interval')!;
+      const step=frames[interval];
+      return Response.json({...gold,interval,bars:Array.from({length:60},(_,i)=>({
+        ...bar,
+        openTime:Math.floor(now/step)*step-(60-i)*step,
+      }))});
+    }});
+    const result=await service.analyze('XAUUSD','member');
+    expect(result).toMatchObject({
+      providerId:'biquote',
+      dataMode:'unavailable',
+      freshness:'unavailable',
+      quote:null,
+      analysis:{
+        dataSource:'unavailable',
+        currentPrice:null,
+        signal:{decision:'NO_TRADE'},
+      },
+    });
+  });
 });
 
 describe('snapshot licensing',()=>{
   it.each([
-    ['BIQUOTE_EXTERNAL_DISPLAY_LICENSED','unavailable','none'],
-    ['BIQUOTE_PUBLIC_DISPLAY_LICENSED','unavailable','none'],
-    ['MARKET_DATA_PUBLIC_DISPLAY_ENABLED','unavailable','none'],
-    ['MARKET_DATA_PUBLIC_DISPLAY_PROVIDER','unavailable','none'],
-    ['MARKET_DATA_FEED_MODE','unavailable','biquote'],
-    ['BIQUOTE_LIVE_FEED_VERIFIED','unavailable','biquote'],
-  ])('keeps public display restricted when %s is missing',async (key,dataMode,providerId)=>{
+    'BIQUOTE_EXTERNAL_DISPLAY_LICENSED',
+    'BIQUOTE_PUBLIC_DISPLAY_LICENSED',
+    'MARKET_DATA_PUBLIC_DISPLAY_ENABLED',
+    'MARKET_DATA_PUBLIC_DISPLAY_PROVIDER',
+  ])('keeps the internal public display service disabled when %s is missing',async key=>{
     const fetcher=vi.fn();
-    const service=new BiquoteDisplayService({env:{...env,[key]:undefined},clock,fetcher});
-    const app=express().use('/api',createPublicMarketDataRouter(service));
-    const res=await request(app).get('/api/market-data/landing/XAUUSD').expect(200);
-    expect(res.body).toMatchObject({quote:null,dataMode,providerId});
+    const service=new BiquoteDisplayService({
+      env:{...env,[key]:undefined},
+      clock,
+      fetcher,
+    });
+    const result=await service.getSnapshot('XAUUSD','visitor','landing');
+    expect(result).toMatchObject({quote:null,dataMode:'unavailable',providerId:'none'});
     expect(fetcher).not.toHaveBeenCalled();
+  });
+  it('does not expose Biquote prices through the anonymous landing endpoint',async()=>{
+    const app=express().use('/api',createPublicMarketDataRouter());
+    const res=await request(app)
+      .get('/api/market-data/landing/XAUUSD')
+      .expect(503)
+      .expect('Cache-Control','no-store');
+    expect(res.body).toMatchObject({
+      code:'PROVIDER_UNAVAILABLE',
+      error:'Public market prices are disabled; no provider quote is returned.',
+    });
+    expect(res.body).not.toHaveProperty('quote');
+    expect(res.body).not.toHaveProperty('price');
+    expect(res.body).not.toHaveProperty('bid');
+    expect(res.body).not.toHaveProperty('ask');
+    expect(res.body).not.toHaveProperty('candles');
+    expect(res.body).not.toHaveProperty('bars');
   });
   it('keeps an unconfigured Biquote mode unknown and does not request a quote',async()=>{
     const fetcher=vi.fn(async()=>Response.json(quote));
@@ -173,8 +229,26 @@ describe('snapshot licensing',()=>{
     expect(await service.getSnapshot('XAUUSD','visitor'))
       .toMatchObject({dataMode:'delayed',freshness:'fresh',quote:{price:2001}});
   });
+  it('displays provider-declared delayed data as delayed',async()=>{
+    const service=new BiquoteDisplayService({
+      env:{...env,BIQUOTE_FEED_MODE:'live',BIQUOTE_LIVE_FEED_VERIFIED:'true'},
+      clock,
+      fetcher:async()=>Response.json({...quote,feedMode:'delayed'}),
+    });
+    expect(await service.getSnapshot('XAUUSD','member:1','member'))
+      .toMatchObject({dataMode:'delayed',freshness:'fresh',quote:{price:2001}});
+  });
+  it('hides a fresh quote when live is configured but provider mode is missing',async()=>{
+    const service=new BiquoteDisplayService({
+      env:{...env,BIQUOTE_FEED_MODE:'live',BIQUOTE_LIVE_FEED_VERIFIED:'true'},
+      clock,
+      fetcher:async()=>Response.json(quote),
+    });
+    expect(await service.getSnapshot('XAUUSD','member:1','member'))
+      .toMatchObject({providerId:'biquote',dataMode:'unavailable',freshness:'unavailable',quote:null});
+  });
   it('does not classify configured live mode as live without independent verification',async()=>{
-    const fetcher=vi.fn(async()=>Response.json(quote));
+    const fetcher=vi.fn(async()=>Response.json({...quote,feedMode:'live'}));
     const service=new BiquoteDisplayService({
       env:{...env,BIQUOTE_FEED_MODE:'live',BIQUOTE_LIVE_FEED_VERIFIED:undefined},
       clock,
@@ -188,7 +262,7 @@ describe('snapshot licensing',()=>{
     const service=new BiquoteDisplayService({
       env:{...env,BIQUOTE_FEED_MODE:'live',BIQUOTE_LIVE_FEED_VERIFIED:'true'},
       clock,
-      fetcher:async()=>Response.json(quote),
+      fetcher:async()=>Response.json({...quote,feedMode:'live'}),
     });
     expect(await service.getSnapshot('XAUUSD','visitor'))
       .toMatchObject({dataMode:'live',freshness:'fresh',quote:{price:2001}});
@@ -202,12 +276,21 @@ describe('snapshot licensing',()=>{
     expect(await service.getSnapshot('XAUUSD','visitor'))
       .toMatchObject({dataMode:'delayed',freshness:'fresh',quote:{price:2001}});
   });
-  it('restricts anonymous symbols and never presents delayed data as live',async()=>{
-    const service=new BiquoteDisplayService({env:{...env,BIQUOTE_FEED_MODE:'delayed'},clock,fetcher:async()=>Response.json(quote)});
-    const app=express().use('/api',createPublicMarketDataRouter(service));
+  it('keeps the public symbol allowlist and disables landing quotes',async()=>{
+    const app=express().use('/api',createPublicMarketDataRouter());
     await request(app).get('/api/market-data/landing/BTCUSD').expect(400);
-    const res=await request(app).get('/api/market-data/landing/XAUUSD').expect(200).expect('Cache-Control','no-store');
-    expect(res.body).toMatchObject({dataMode:'delayed',quote:{price:2001}});
+    const res=await request(app).get('/api/market-data/landing/XAUUSD')
+      .expect(503).expect('Cache-Control','no-store');
+    expect(res.body).not.toHaveProperty('quote');
+  });
+  it('preserves the public landing route rate limit without fetching quotes',async()=>{
+    const app=express().use('/api',createPublicMarketDataRouter());
+    for(let i=0;i<60;i++) {
+      await request(app).get('/api/market-data/landing/XAUUSD').expect(503);
+    }
+    const limited=await request(app).get('/api/market-data/landing/XAUUSD').expect(429);
+    expect(limited.body).toMatchObject({code:'REQUEST_RATE_LIMITED',retryAfterSeconds:60});
+    expect(limited.body).not.toHaveProperty('quote');
   });
   it('allows explicitly licensed member snapshots without enabling anonymous display',async()=>{
     const memberEnv = {

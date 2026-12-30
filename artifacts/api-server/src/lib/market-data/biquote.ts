@@ -1,6 +1,7 @@
 import type { TradingCandle, TradingTimeframe } from "@workspace/api-zod";
 import {
   MarketDataProviderError,
+  type ProviderFeedMode,
   type ProviderQuoteFreshnessIssue,
 } from "./types";
 import { MAX_QUOTE_AGE_MS, MAX_QUOTE_CLOCK_SKEW_MS } from "./freshness";
@@ -44,6 +45,7 @@ export interface BiquoteQuote {
   quoteAgeSeconds: number | null;
   stale: boolean;
   providerReportedStale: boolean;
+  providerFeedMode: ProviderFeedMode;
   delayed: boolean;
   freshnessIssues: ProviderQuoteFreshnessIssue[];
   marketState: BiquoteMarketState;
@@ -116,6 +118,7 @@ interface ParsedBiquoteQuote {
   quoteAgeSeconds: number | null;
   receivedAt: number;
   providerStale: boolean;
+  providerFeedMode: ProviderFeedMode;
   delayed: boolean;
   marketState: BiquoteMarketState;
   marketOpen: boolean | null;
@@ -147,6 +150,61 @@ const SUPPORTED_INTERVAL_SET = new Set<string>(BIQUOTE_SUPPORTED_INTERVALS);
 
 function isObject(value: unknown): value is JsonObject {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function invalidFeedMode(): never {
+  throw new MarketDataProviderError(
+    "invalid_response",
+    "Biquote quote contains invalid or conflicting feed-mode metadata.",
+  );
+}
+
+function parseProviderFeedMode(payload: JsonObject): ProviderFeedMode {
+  const delayFlags: boolean[] = [];
+  for (const key of ["delayed", "isDelayed"] as const) {
+    if (!Object.prototype.hasOwnProperty.call(payload, key)) continue;
+    const value = payload[key];
+    if (typeof value !== "boolean") invalidFeedMode();
+    delayFlags.push(value);
+  }
+
+  if (delayFlags.some((value) => value !== delayFlags[0])) invalidFeedMode();
+
+  const declaredModes: Array<"live" | "delayed"> = [];
+  for (const key of ["feedMode", "dataMode"] as const) {
+    if (!Object.prototype.hasOwnProperty.call(payload, key)) continue;
+    const value = payload[key];
+    if (typeof value !== "string") invalidFeedMode();
+    const normalized = value.trim().toLowerCase();
+    if (normalized !== "live" && normalized !== "delayed") invalidFeedMode();
+    declaredModes.push(normalized);
+  }
+
+  if (declaredModes.some((mode) => mode !== declaredModes[0])) invalidFeedMode();
+
+  const declaredMode = declaredModes[0];
+  const delayFlag = delayFlags[0];
+  if (
+    declaredMode &&
+    delayFlag !== undefined &&
+    ((declaredMode === "live" && delayFlag) ||
+      (declaredMode === "delayed" && !delayFlag))
+  ) {
+    invalidFeedMode();
+  }
+
+  if (declaredMode) return declaredMode;
+  if (delayFlag === true) return "delayed";
+  return "unknown";
+}
+
+export function resolveBiquoteFeedMode(
+  configuredMode: "live" | "delayed",
+  providerMode: ProviderFeedMode,
+): "live" | "delayed" | null {
+  if (configuredMode === "delayed" || providerMode === "delayed") return "delayed";
+  if (configuredMode === "live" && providerMode === "live") return "live";
+  return null;
 }
 
 function stringValue(value: unknown): string | null {
@@ -345,9 +403,8 @@ function parseQuotePayload(
     );
   }
   const providerStale = payload.stale === true;
-  const delayed = payload.delayed === true ||
-    payload.isDelayed === true || (payload.feedMode != null && payload.feedMode !== "live") ||
-    (payload.dataMode != null && payload.dataMode !== "live");
+  const providerFeedMode = parseProviderFeedMode(payload);
+  const delayed = providerFeedMode === "delayed";
 
   const high = payload.high !== undefined && payload.high !== null
     ? finiteNumber(payload.high)
@@ -387,6 +444,7 @@ function parseQuotePayload(
     quoteAgeSeconds,
     receivedAt,
     providerStale,
+    providerFeedMode,
     delayed,
     marketState,
     marketOpen,
@@ -447,6 +505,7 @@ function evaluateQuoteFreshness(
     quoteAgeSeconds: parsed.quoteAgeSeconds,
     stale: freshness !== "fresh",
     providerReportedStale: parsed.providerStale,
+    providerFeedMode: parsed.providerFeedMode,
     delayed: parsed.delayed,
     freshnessIssues,
     marketState: parsed.marketState,

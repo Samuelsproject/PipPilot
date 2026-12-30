@@ -12,12 +12,15 @@ export type ProviderQuoteFreshnessIssue =
   | "market_closed"
   | "market_status_unknown";
 
+export type ProviderFeedMode = "live" | "delayed" | "unknown";
+
 export interface ProviderQuote {
   symbol: string;
   exchange: string | null;
   price: number;
   timestamp: number;
   marketOpen: boolean | null;
+  providerFeedMode?: ProviderFeedMode;
   stale?: boolean;
   delayed?: boolean;
   quoteAgeSeconds?: number | null;

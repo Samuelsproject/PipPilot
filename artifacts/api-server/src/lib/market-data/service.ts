@@ -10,6 +10,7 @@ import type {
   TradingTimeframe,
 } from "@workspace/api-zod";
 import { analyzeTrading } from "../trading-analysis";
+import { resolveBiquoteFeedMode } from "./biquote";
 import {
   createProviderFromConfiguration,
   readMarketDataConfiguration,
@@ -406,18 +407,33 @@ export class MarketDataService {
       (timeframe) => analysis.timeframes.find((item) => item.timeframe === timeframe)?.dataStatus === "available",
     );
     const anyProviderData = quote != null || Object.keys(series).length > 0;
+    const configuredMode = this.provider.id === "biquote"
+      ? quote
+        ? resolveBiquoteFeedMode(
+          this.config.configuration.feedMode,
+          quote.providerFeedMode ?? "unknown",
+        )
+        : null
+      : quote?.delayed
+        ? "delayed"
+        : this.config.configuration.feedMode;
+    const biquoteModeUnknown = this.provider.id === "biquote" &&
+      quote !== null &&
+      configuredMode === null;
     const freshness: MarketDataAnalysisResponse["freshness"] =
-      !anyProviderData
+      biquoteModeUnknown
+        ? "unavailable"
+        : !anyProviderData
         ? "unavailable"
         : quoteFresh && allTimeframesAvailable && analysis.marketFreshness === "fresh"
           ? "fresh"
           : "stale";
-    const configuredMode = quote?.delayed ? "delayed" : this.config.configuration.feedMode;
     const dataMode: MarketDataProviderStatusResponseDataMode =
       !anyProviderData ||
+      biquoteModeUnknown ||
       (configuredMode === "live" && freshness !== "fresh")
         ? "unavailable"
-        : configuredMode;
+        : configuredMode ?? "unavailable";
     const canProduceCurrentSignal =
       configuredMode === "live" &&
       freshness === "fresh" &&
@@ -433,7 +449,7 @@ export class MarketDataService {
       analysisTimestamp: now,
       lastMarketTimestamp: quote?.timestamp ?? analysis.lastMarketTimestamp,
       marketFreshness: freshness,
-      currentPrice: quoteFresh ? quote.price : null,
+      currentPrice: quoteFresh && !biquoteModeUnknown ? quote.price : null,
       signal: canProduceCurrentSignal
         ? analysis.signal
         : forceNoTrade(
@@ -451,9 +467,11 @@ export class MarketDataService {
       TIMEFRAMES.every((timeframe) => series[timeframe] != null);
     if (completeFetch) {
       if (!cacheHit) this.lastSuccessfulUpdateAt = now;
-      this.lastConnectionState = freshness === "fresh" && configuredMode === "live"
-        ? "connected"
-        : "delayed";
+      this.lastConnectionState = biquoteModeUnknown
+        ? "disconnected"
+        : freshness === "fresh" && configuredMode === "live"
+          ? "connected"
+          : "delayed";
     } else {
       this.lastConnectionState = "disconnected";
     }
@@ -466,6 +484,7 @@ export class MarketDataService {
           : "One or more quotes or timeframes could not be retrieved.",
     );
     if (!quote) warnings.push("The latest quote is unavailable; no live signal was generated.");
+    if (biquoteModeUnknown) warnings.push("Biquote feed mode is unknown; no price or live signal is available.");
     if (!allTimeframesAvailable) warnings.push("All four sufficiently long, fresh timeframes are required for a signal.");
     if (configuredMode === "delayed") warnings.push("This feed is classified as delayed and cannot generate a live signal.");
     if (quote && !sessionKnownOpen) warnings.push("The provider does not confirm an open market session; live analysis is disabled.");
@@ -473,7 +492,7 @@ export class MarketDataService {
     const firstSeries = TIMEFRAMES
       .map((timeframe) => series[timeframe])
       .find((item): item is ProviderCandleSeries => item != null);
-    const quoteResponse: MarketDataQuote | null = quote
+    const quoteResponse: MarketDataQuote | null = quote && !biquoteModeUnknown
       ? {
         symbol: quote.symbol,
         exchange: quote.exchange ?? firstSeries?.exchange ?? null,

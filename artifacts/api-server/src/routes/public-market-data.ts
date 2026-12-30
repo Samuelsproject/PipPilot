@@ -1,15 +1,12 @@
 import { Router, type IRouter, type Response } from "express";
-import {
-  GetLandingMarketSnapshotParams,
-  GetLandingMarketSnapshotResponse,
-} from "@workspace/api-zod";
-import {
-  BiquoteDisplayService,
-  defaultBiquoteDisplayService,
-} from "../lib/market-data/biquote-display-service";
+import { GetLandingMarketSnapshotParams } from "@workspace/api-zod";
 import { MarketDataProviderError } from "../lib/market-data/types";
 
 const LANDING_SYMBOLS = new Set(["XAUUSD", "EURUSD", "US30"]);
+const REQUEST_WINDOW_MS = 60_000;
+const REQUEST_LIMIT = 60;
+const MAX_CALLER_ENTRIES = 10_000;
+
 export function sendProviderError(
   res: Response,
   error: unknown,
@@ -46,12 +43,11 @@ export function sendProviderError(
   });
 }
 
-export function createPublicMarketDataRouter(
-  displayService: BiquoteDisplayService = defaultBiquoteDisplayService,
-): IRouter {
+export function createPublicMarketDataRouter(): IRouter {
   const router: IRouter = Router();
+  const callerRequests = new Map<string, number[]>();
 
-  router.get("/market-data/landing/:symbol", async (req, res): Promise<void> => {
+  router.get("/market-data/landing/:symbol", (req, res): void => {
     const params = GetLandingMarketSnapshotParams.safeParse(req.params);
     if (!params.success) {
       res.status(400).json({
@@ -72,17 +68,37 @@ export function createPublicMarketDataRouter(
       return;
     }
 
-    res.set("Cache-Control", "no-store");
-    try {
-      const snapshot = await displayService.getSnapshot(symbol, `landing:${req.ip}`);
-      res.json(GetLandingMarketSnapshotResponse.parse(snapshot));
-    } catch (error) {
-      req.log?.warn(
-        { providerCode: error instanceof MarketDataProviderError ? error.kind : "unexpected" },
-        "Public Biquote snapshot request was not completed",
-      );
-      sendProviderError(res, error);
+    const now = Date.now();
+    const callerKey = req.ip ?? "unknown";
+    const recent = (callerRequests.get(callerKey) ?? [])
+      .filter((timestamp) => timestamp > now - REQUEST_WINDOW_MS);
+    if (recent.length >= REQUEST_LIMIT) {
+      res.set("Cache-Control", "no-store");
+      res.status(429).json({
+        code: "REQUEST_RATE_LIMITED",
+        error: "Public market snapshot requests are limited. Wait before trying again.",
+        retryAfterSeconds: 60,
+      });
+      return;
     }
+    recent.push(now);
+    callerRequests.set(callerKey, recent);
+    if (callerRequests.size > MAX_CALLER_ENTRIES) {
+      const expired = [...callerRequests.entries()]
+        .filter(([, timestamps]) => timestamps.every((timestamp) => timestamp <= now - REQUEST_WINDOW_MS));
+      for (const [key] of expired) callerRequests.delete(key);
+      if (callerRequests.size > MAX_CALLER_ENTRIES) {
+        const oldestKey = callerRequests.keys().next().value;
+        if (oldestKey !== undefined) callerRequests.delete(oldestKey);
+      }
+    }
+
+    res.set("Cache-Control", "no-store");
+    res.status(503).json({
+      code: "PROVIDER_UNAVAILABLE",
+      error: "Public market prices are disabled; no provider quote is returned.",
+      retryAfterSeconds: null,
+    });
   });
 
   return router;

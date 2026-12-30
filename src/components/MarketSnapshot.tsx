@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react';
 import {
-  useGetLandingMarketSnapshot,
   useGetWorkspaceMarketSnapshot,
   type MarketDataSnapshotResponse,
 } from '@workspace/api-client-react';
@@ -8,11 +7,12 @@ import { useAuth } from '../context/AuthContext';
 
 const polling = { retry: false, refetchInterval: 60_000, gcTime: 0 };
 
-export function SnapshotValue({ symbol, data, isLoading, isError }: {
+export function SnapshotValue({ symbol, data, isLoading, isError, unavailableMessage }: {
   symbol: string;
   data?: MarketDataSnapshotResponse;
   isLoading: boolean;
   isError: boolean;
+  unavailableMessage?: string;
 }) {
   const quote = data?.quote;
   const expires = (quote?.timestamp ?? 0) + 120_000;
@@ -35,7 +35,7 @@ export function SnapshotValue({ symbol, data, isLoading, isError }: {
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <strong className="text-[#E8F2EE]">{symbol || 'Market snapshot'}</strong>
         {valid ? <strong className="text-[#E8F2EE]">{quote.price.toLocaleString(undefined, { maximumFractionDigits: 6 })}</strong> :
-          <span>{isLoading ? 'Checking price…' : feedModeUnknown ? 'Biquote · feed mode unknown · price hidden' : data?.freshness === 'stale' ? 'Stale · price hidden' : data?.message ?? (isError ? 'Market snapshot unavailable' : 'Quote unavailable')}</span>}
+          <span role="status">{isLoading ? 'Checking price…' : feedModeUnknown ? 'Biquote · feed mode unknown · price hidden' : data?.freshness === 'stale' ? 'Stale · price hidden' : data?.message ?? unavailableMessage ?? (isError ? 'Market snapshot unavailable' : 'Quote unavailable')}</span>}
       </div>
       {valid && <div className="mt-2 flex flex-wrap justify-between gap-1 text-[11px]">
         <span className={data.dataMode === 'live' ? 'text-[#42D89B]' : 'text-[#E69A36]'}>Biquote · {data.dataMode === 'live' ? 'Live' : 'Delayed'}</span>
@@ -47,8 +47,14 @@ export function SnapshotValue({ symbol, data, isLoading, isError }: {
 
 export function LandingSnapshot({ asset }: { asset: 'XAU/USD' | 'EUR/USD' | 'US30' }) {
   const symbol = asset === 'XAU/USD' ? 'XAUUSD' : asset === 'EUR/USD' ? 'EURUSD' : 'US30';
-  const query = useGetLandingMarketSnapshot(symbol, { query: { ...polling, queryKey: ['landing', symbol] } });
-  return <SnapshotValue symbol={symbol} data={query.data} isLoading={query.isLoading} isError={query.isError} />;
+  return (
+    <SnapshotValue
+      symbol={symbol}
+      isLoading={false}
+      isError={false}
+      unavailableMessage="Public price display unavailable · no provider quote is shown."
+    />
+  );
 }
 
 export function MemberSnapshot({ instrument }: { instrument: string }) {
