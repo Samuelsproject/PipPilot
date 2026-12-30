@@ -5,6 +5,7 @@ import type {
   MarketDataProviderStatusResponseConnectionState,
   MarketDataProviderStatusResponseDataMode,
   MarketDataQuote,
+  MarketDataSourceTimeframeContract,
   TradingAnalysisInputTimeframes,
   TradingAnalysisResponse,
   TradingTimeframe,
@@ -38,8 +39,10 @@ const CONNECTION_FRESHNESS_MS = 2 * 60_000;
 
 export type MarketDataAnalysisResult = Omit<
   MarketDataAnalysisResponse,
-  "historyPersistence"
->;
+  "historyPersistence" | "sourceTimeframes"
+> & {
+  sourceTimeframes: MarketDataSourceTimeframeContract[];
+};
 
 export interface MarketDataOutcomeObservation {
   providerId: "biquote";
@@ -569,6 +572,31 @@ export class MarketDataService {
       );
     }
 
+    const baseline = analyzeTrading(
+      {
+        symbol: requestedInstrument,
+        timeframes: { "30M": [], "1H": [], "4H": [], "1D": [] },
+      },
+      this.clock(),
+    );
+    if (!baseline.canonicalSymbol) {
+      throw new MarketDataProviderError(
+        "invalid_response",
+        "The saved signal no longer has a verified Biquote instrument mapping.",
+      );
+    }
+    const currentMapping = resolveBiquoteSymbol(
+      baseline.canonicalSymbol,
+      this.config.configuration.symbolMappings,
+      requestedInstrument,
+    );
+    if (currentMapping.symbol.toUpperCase() !== providerSymbol.toUpperCase()) {
+      throw new MarketDataProviderError(
+        "invalid_response",
+        "The saved Biquote symbol does not match the current verified mapping.",
+      );
+    }
+
     const instrument = { symbol: providerSymbol };
     const [quote, series] = await Promise.all([
       this.provider.fetchQuote(instrument),
@@ -586,13 +614,6 @@ export class MarketDataService {
     }
 
     const now = this.clock();
-    const baseline = analyzeTrading(
-      {
-        symbol: requestedInstrument,
-        timeframes: { "30M": [], "1H": [], "4H": [], "1D": [] },
-      },
-      now,
-    );
     const expectedOpen = baseline.marketSchedule === "continuous_24_7"
       ? quote.marketOpen !== false
       : quote.marketOpen === true;

@@ -15,12 +15,21 @@ import {
 import { NavigationRoute } from '../../types';
 import { useAuth } from '../../context/AuthContext';
 import { membershipStatusLabel } from '../../lib/membership-status';
+import { useSignalHistory } from '../../lib/signal-history/query';
+import type { SignalLedgerRecord } from '@workspace/api-client-react';
 import {
   CORE_ECONOMIC_EVENTS,
 } from '../../data/workspaceData';
 
 interface WorkspaceDashboardPageProps {
   onNavigate: (route: NavigationRoute) => void;
+}
+
+function formatSignalTimestamp(value: SignalLedgerRecord['generatedAt']): string {
+  const date = new Date(value);
+  return Number.isFinite(date.getTime())
+    ? new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(date)
+    : 'Time unavailable';
 }
 
 export const WorkspaceDashboardPage: React.FC<WorkspaceDashboardPageProps> = ({
@@ -35,7 +44,16 @@ export const WorkspaceDashboardPage: React.FC<WorkspaceDashboardPageProps> = ({
     membershipAccessError,
     userRole,
     isApproved,
+    session,
   } = useAuth();
+  const memberId = user?.id ?? session?.user?.id ?? null;
+  const signalHistory = useSignalHistory(
+    memberId,
+    session?.access_token,
+    { limit: 10 },
+    isApproved,
+  );
+  const recentSignals = signalHistory.data?.records.slice(0, 10) ?? [];
   return (
     <div className="space-y-6">
       {/* 1. Account & Connection Status + Quick Actions */}
@@ -246,9 +264,7 @@ export const WorkspaceDashboardPage: React.FC<WorkspaceDashboardPageProps> = ({
                 <Clock3 className="w-4 h-4 text-[#168BFF]" />
                 <span>Signal History</span>
               </h3>
-              <p className="text-[11px] text-[#A9BEB5]">
-                Only genuine saved analysis records are shown.
-              </p>
+              <p className="text-[11px] text-[#A9BEB5]">Your latest saved Biquote analysis results.</p>
             </div>
             <button
               type="button"
@@ -260,14 +276,49 @@ export const WorkspaceDashboardPage: React.FC<WorkspaceDashboardPageProps> = ({
             </button>
           </div>
 
-          <div
-            aria-live="polite"
-            className="p-4 rounded-xl bg-[#101B20] border border-[#1A363E] text-xs text-[#A9BEB5]"
-            data-testid="dashboard-signal-history-empty-state"
-            role="status"
-          >
-            No saved signal records are available yet. Sample signals are not shown.
-          </div>
+          {!isApproved ? (
+            <div
+              aria-live="polite"
+              className="p-4 rounded-xl bg-[#101B20] border border-[#1A363E] text-xs text-[#A9BEB5]"
+              data-testid="dashboard-signal-history-empty-state"
+              role="status"
+            >
+              Approved membership is required to view saved signals. Sample signals are not shown.
+            </div>
+          ) : signalHistory.isLoading ? (
+            <p data-testid="dashboard-signals-loading" aria-live="polite" className="text-xs text-[#A9BEB5]">Loading your saved signals…</p>
+          ) : signalHistory.isError ? (
+            <p data-testid="dashboard-signals-error" role="alert" className="text-xs text-[#E69A36]">Signal history is temporarily unavailable.</p>
+          ) : recentSignals.length === 0 ? (
+            <div
+              aria-live="polite"
+              className="p-4 rounded-xl bg-[#101B20] border border-[#1A363E] text-xs text-[#A9BEB5]"
+              data-testid="dashboard-signal-history-empty-state"
+              role="status"
+            >
+              No saved signal records are available yet. Sample signals are not shown.
+            </div>
+          ) : (
+            <div data-testid="dashboard-signals-list" className="space-y-2">
+              {recentSignals.map((signal) => (
+                <div
+                  key={signal.id}
+                  data-testid={`dashboard-signal-${signal.id}`}
+                  className="p-3 rounded-xl bg-[#101B20] border border-[#1A363E] flex flex-wrap items-center justify-between gap-2 text-xs font-mono"
+                >
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-bold text-[#E8F2EE]">{signal.instrument}</span>
+                    <span className="text-[#A9BEB5]">{signal.decision === 'NO_TRADE' ? 'NO TRADE' : signal.decision}</span>
+                    <span className="text-[#A9BEB5]">{signal.setupTimeframe}</span>
+                  </div>
+                  <div className="flex items-center gap-3 text-[10px] text-[#A9BEB5]">
+                    {signal.entryPrice != null && <span>Entry {signal.entryPrice}</span>}
+                    <span>{formatSignalTimestamp(signal.generatedAt)}</span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
 
         <div className="lg:col-span-5 bg-[#152B30] border border-[#1A363E] rounded-2xl p-5 space-y-3">

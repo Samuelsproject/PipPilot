@@ -229,7 +229,7 @@ export function evaluateSignalOutcome(
   const windowCandles = [...unique.values()].filter((candle) =>
     candle.timestamp >= firstCandleAt &&
     candle.timestamp < windowEnd &&
-    candle.timestamp < signalExpiry &&
+    candle.timestamp + interval <= deadline
   );
   if (windowCandles.some((candle) =>
     candle.timestamp + interval <= now && !candle.complete,

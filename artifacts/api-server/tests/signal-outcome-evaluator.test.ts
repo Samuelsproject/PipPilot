@@ -1,0 +1,151 @@
+// @vitest-environment node
+import { describe, expect, it } from "vitest";
+import { evaluateSignalOutcome } from "../src/lib/signal-outcomes/evaluator";
+import type {
+  SignalOutcomeCandidate,
+  SignalOutcomeMarketSnapshot,
+} from "../src/lib/signal-outcomes/types";
+
+const base = Date.UTC(2026, 11, 30, 10, 0);
+
+function signal(
+  timeframe: SignalOutcomeCandidate["setupTimeframe"] = "30M",
+  overrides: Partial<SignalOutcomeCandidate> = {},
+): SignalOutcomeCandidate {
+  const interval = { "30M": 1_800_000, "1H": 3_600_000, "4H": 14_400_000, "1D": 86_400_000 }[timeframe];
+  const generatedAt = new Date(base + 5 * 60_000);
+  return {
+    id: "11111111-1111-4111-8111-111111111111",
+    instrument: "EURUSD",
+    providerSymbol: "EURUSD",
+    providerExchange: null,
+    providerId: "biquote",
+    userId: "22222222-2222-4222-8222-222222222222",
+    decision: "BUY",
+    status: "valid",
+    setupTimeframe: timeframe,
+    generatedAt,
+    dataMode: "live",
+    freshness: "fresh",
+    quoteTimestamp: new Date(base),
+    sourceTimeframes: ["30M", "1H", "4H", "1D"].map((item) => ({
+      timeframe: item as SignalOutcomeCandidate["setupTimeframe"],
+      latestCandleTimestamp: base,
+      candleCount: 100,
+      dataStatus: "available" as const,
+    })),
+    referencePrice: 100,
+    entryPrice: 100,
+    entryLow: 99,
+    entryHigh: 101,
+    stopLoss: 95,
+    targets: [{ label: "TP1", price: 110, riskReward: 2 }],
+    confluenceScore: 80,
+    confidenceExplanation: "Fresh live Biquote analysis.",
+    expiresAt: generatedAt.getTime() + interval * 20,
+    ...overrides,
+  };
+}
+
+function snapshot(
+  timeframe: SignalOutcomeCandidate["setupTimeframe"],
+  candles: SignalOutcomeMarketSnapshot["candles"],
+  overrides: Partial<SignalOutcomeMarketSnapshot> = {},
+): SignalOutcomeMarketSnapshot {
+  const interval = { "30M": 1_800_000, "1H": 3_600_000, "4H": 14_400_000, "1D": 86_400_000 }[timeframe];
+  return {
+    providerId: "biquote",
+    providerSymbol: "EURUSD",
+    timeframe,
+    dataMode: "live",
+    freshness: "fresh",
+    fetchedAt: base + interval * 3,
+    candles,
+    ...overrides,
+  };
+}
+
+function candle(timestamp: number, values: Partial<SignalOutcomeMarketSnapshot["candles"][number]> = {}) {
+  return {
+    timestamp,
+    open: 103,
+    high: 104,
+    low: 102,
+    close: 103,
+    complete: true,
+    ...values,
+  };
+}
+
+describe("signal outcome evaluation", () => {
+  it.each(["30M", "1H", "4H", "1D"] as const)(
+    "uses two post-generation complete candles for %s signals",
+    (timeframe) => {
+      const item = signal(timeframe);
+      const interval = { "30M": 1_800_000, "1H": 3_600_000, "4H": 14_400_000, "1D": 86_400_000 }[timeframe];
+      const firstCandleAt = Math.ceil(item.generatedAt.getTime() / interval) * interval;
+      const now = firstCandleAt + interval * 3;
+      const result = evaluateSignalOutcome(item, snapshot(timeframe, [
+        candle(firstCandleAt - interval, { high: 120, low: 90 }),
+        candle(firstCandleAt),
+        candle(firstCandleAt + interval),
+        candle(firstCandleAt + interval * 2, { high: 120, low: 90 }),
+      ], { fetchedAt: now }), now);
+
+      expect(result?.classification).toBe("not_actionable");
+      expect(result?.details["reason"]).toBe("expired_before_entry");
+      expect(Date.parse(result!.sourceTimestamp!)).toBe(firstCandleAt + interval);
+    },
+  );
+
+  it("caps evaluation at signal expiry and ignores a candle that closes afterward", () => {
+    const item = signal("30M", {
+      expiresAt: base + 75 * 60_000,
+    });
+    const firstCandleAt = base + 30 * 60_000;
+    const now = base + 100 * 60_000;
+    const result = evaluateSignalOutcome(item, snapshot("30M", [
+      candle(firstCandleAt, { open: 101, close: 101, low: 100, high: 102 }),
+      candle(firstCandleAt + 30 * 60_000, { low: 99, high: 111 }),
+    ], { fetchedAt: now }), now);
+    expect(result?.classification).toBe("expired");
+    expect(result?.classification).not.toBe("target_reached");
+  });
+
+  it("rejects non-live, stale, incomplete, and mismatched data without a price outcome", () => {
+    const item = signal();
+    const first = base + 30 * 60_000;
+    const validCandles = [candle(first, { low: 100, high: 102 })];
+    for (const [overrides, reason] of [
+      [{ dataMode: "delayed" as const }, "delayed_feed"],
+      [{ freshness: "stale" as const }, "stale_or_incomplete_candles"],
+      [{ providerSymbol: "GBPUSD" }, "provenance_mismatch"],
+    ] as const) {
+      const result = evaluateSignalOutcome(
+        item,
+        snapshot("30M", validCandles, { ...overrides, fetchedAt: base + 31 * 60_000 }),
+        base + 31 * 60_000,
+      );
+      expect(result?.classification).toBe("insufficient_data");
+      expect(result?.observedPrice).toBeNull();
+      expect(result?.details["reason"]).toBe(reason);
+    }
+    const incomplete = evaluateSignalOutcome(
+      item,
+      snapshot("30M", [candle(first, { complete: false, high: 111 })], { fetchedAt: base + 2 * 60 * 60_000 }),
+      base + 2 * 60 * 60_000,
+    );
+    expect(incomplete?.classification).toBe("insufficient_data");
+    expect(incomplete?.observedPrice).toBeNull();
+  });
+
+  it("keeps NO_TRADE out of actionable outcome classification", () => {
+    const result = evaluateSignalOutcome(
+      signal("1H", { decision: "NO_TRADE" }),
+      null,
+      base + 2 * 60 * 60_000,
+    );
+    expect(result?.classification).toBe("not_actionable");
+    expect(result?.terminal).toBe(true);
+  });
+});

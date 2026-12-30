@@ -1,12 +1,12 @@
 import { MemberSnapshot } from '../../components/MarketSnapshot';
 import { useEffect, useRef, useState } from "react";
 import {
-  useAnalyzeMarketData,
+  useAnalyzeMarketDataWithHistory,
   useAnalyzeTrading,
   useGetMarketDataStatus,
 } from "@workspace/api-client-react";
 import type {
-  MarketDataAnalysisResponse,
+  AnalyzeMarketDataWithHistoryResponse,
   TradingAnalysisInputTimeframes,
   TradingAnalysisResponse,
   TradingTimeframe,
@@ -51,11 +51,12 @@ export const TradingPage = () => {
   const [imports, setImports] = useState<Partial<Record<TradingTimeframe, ImportedTimeframe>>>({});
   const [importError, setImportError] = useState<string | null>(null);
   const [analysis, setAnalysis] = useState<TradingAnalysisResponse | null>(null);
-  const [providerAnalysis, setProviderAnalysis] = useState<MarketDataAnalysisResponse | null>(null);
+  const [providerAnalysis, setProviderAnalysis] = useState<AnalyzeMarketDataWithHistoryResponse | null>(null);
   const [pendingAnalysis, setPendingAnalysis] = useState<AnalysisMode | null>(null);
   const [analysisError, setAnalysisError] = useState<AnalysisError | null>(null);
   const revision = useRef(0);
   const previousMemberId = useRef(memberId);
+  const providerRequestId = useRef<string | null>(null);
   const fileRevisions = useRef<Partial<Record<TradingTimeframe, number>>>({});
   const pendingReads = useRef(0);
   const [isReading, setIsReading] = useState(false);
@@ -74,7 +75,7 @@ export const TradingPage = () => {
       ? { headers: { Authorization: `Bearer ${session.access_token}` } }
       : undefined,
   });
-  const analyzeProviderData = useAnalyzeMarketData({
+  const analyzeProviderData = useAnalyzeMarketDataWithHistory({
     request: session?.access_token
       ? { headers: { Authorization: `Bearer ${session.access_token}` } }
       : undefined,
@@ -82,6 +83,7 @@ export const TradingPage = () => {
 
   const invalidateAnalysis = () => {
     revision.current += 1;
+    providerRequestId.current = null;
     setAnalysis(null);
     setProviderAnalysis(null);
     setPendingAnalysis(null);
@@ -166,16 +168,30 @@ export const TradingPage = () => {
   const submitProviderAnalysis = () => {
     if (!symbol.trim()) return;
     const requestRevision = ++revision.current;
+    if (!providerRequestId.current) {
+      if (!globalThis.crypto?.randomUUID) {
+        setAnalysisError({
+          mode: "provider",
+          message: "This browser cannot create a safe analysis request ID. Use an up-to-date browser to continue.",
+        });
+        setPendingAnalysis(null);
+        return;
+      }
+      providerRequestId.current = globalThis.crypto.randomUUID();
+    }
+    const analysisRequestId = providerRequestId.current;
+    if (!analysisRequestId) return;
     setPendingAnalysis("provider");
     setAnalysisError(null);
     setAnalysis(null);
     setProviderAnalysis(null);
     analyzeProviderData.mutate(
-      { data: { symbol: symbol.trim() } },
+      { data: { symbol: symbol.trim(), analysisRequestId } },
       {
         onSuccess: (result) => {
           if (requestRevision !== revision.current) return;
           setProviderAnalysis(result);
+          providerRequestId.current = null;
           setPendingAnalysis(null);
           void marketDataStatus.refetch();
         },
@@ -343,10 +359,23 @@ export const TradingPage = () => {
       </section>
 
       {providerAnalysis && (
-        <TradingAnalysisResults
-          analysis={providerAnalysis.analysis}
-          provenance={providerAnalysis}
-        />
+        <div className="space-y-3">
+          <div
+            role="status"
+            data-testid="signal-history-persistence-status"
+            className={`rounded-xl border p-3 text-xs ${providerAnalysis.historyPersistence.status === "saved" ? "border-[#16A36A]/30 bg-[#16A36A]/10 text-[#A9BEB5]" : "border-[#E69A36]/30 bg-[#E69A36]/10 text-[#E8F2EE]"}`}
+          >
+            {providerAnalysis.historyPersistence.status === "saved"
+              ? "This Biquote analysis was saved to your Signal History."
+              : providerAnalysis.historyPersistence.status === "not_saved"
+                ? "Analysis completed, but it was not saved to Signal History. The result is not represented as a persisted record."
+                : "This provider result is not eligible for the Biquote Signal History ledger."}
+          </div>
+          <TradingAnalysisResults
+            analysis={providerAnalysis.analysis}
+            provenance={providerAnalysis}
+          />
+        </div>
       )}
       {analysis && <TradingAnalysisResults analysis={analysis} />}
     </div>

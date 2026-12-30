@@ -70,7 +70,7 @@ export function createUserRateLimit({
       );
       res.setHeader("Retry-After", String(retryAfterSeconds));
       res.status(429).json({
-        code: "RATE_LIMITED",
+        code: "REQUEST_RATE_LIMITED",
         error: "Too many requests. Please wait before trying again.",
         retryAfterSeconds,
       });

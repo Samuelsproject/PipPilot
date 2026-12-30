@@ -1,4 +1,4 @@
-import { z } from "zod/v4";
+import { z } from "zod";
 import { AnalyzeMarketDataBody, AnalyzeMarketDataResponse } from "./generated/api";
 
 export const TradingTimeframeContract = z.enum(["30M", "1H", "4H", "1D"]);
@@ -81,8 +81,9 @@ export const ListWorkspaceSignalsResponseContract = z.object({
 });
 
 export const SignalHistoryErrorResponseContract = z.object({
-  code: z.enum(["HISTORY_UNAVAILABLE", "INVALID_QUERY"]),
+  code: z.enum(["HISTORY_UNAVAILABLE", "INVALID_QUERY", "REQUEST_RATE_LIMITED"]),
   error: z.string(),
+  retryAfterSeconds: z.number().int().nullable().optional(),
 });
 
 export const SignalOutcomeClassificationContract = z.enum([
@@ -181,13 +182,15 @@ export const SignalOutcomeStatsResponseContract = z.object({
 });
 
 export const SignalOutcomeErrorResponseContract = z.object({
-  code: z.enum(["OUTCOME_UNAVAILABLE", "INVALID_QUERY", "SIGNAL_NOT_FOUND"]),
+  code: z.enum(["OUTCOME_UNAVAILABLE", "INVALID_QUERY", "SIGNAL_NOT_FOUND", "REQUEST_RATE_LIMITED"]),
   error: z.string(),
+  retryAfterSeconds: z.number().int().nullable().optional(),
 });
 
 export type MarketDataSourceTimeframeContract = z.infer<typeof MarketDataSourceTimeframeContract>;
 export type SignalHistoryCursorPayloadContract = z.infer<typeof SignalHistoryCursorPayloadContract>;
 export type SignalLedgerRecordContract = z.infer<typeof SignalLedgerRecordContract>;
+export type SignalOutcomeCursorPayloadContract = z.infer<typeof SignalOutcomeCursorPayloadContract>;
 export type SignalOutcomeEventContract = z.infer<typeof SignalOutcomeEventContract>;
 export type SignalOutcomeClassificationContract = z.infer<typeof SignalOutcomeClassificationContract>;
 export type SignalOutcomeStatsResponseContract = z.infer<typeof SignalOutcomeStatsResponseContract>;

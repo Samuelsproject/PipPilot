@@ -3,7 +3,6 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import {
   ListWorkspaceSignalsResponseContract,
   SignalOutcomeEventContract,
-  SignalOutcomeHistoryResponseContract,
   SignalOutcomeStatsResponseContract,
   type SignalOutcomeEventContract as SignalOutcomeEventData,
   type SignalOutcomeCursorPayloadContract as SignalOutcomeCursor,
@@ -17,7 +16,6 @@ import { encodeSignalOutcomeCursor } from "./cursor";
 import type {
   SignalOutcomeCandidate,
   SignalOutcomeEvaluation,
-  SignalOutcomeTarget,
 } from "./types";
 
 export const SIGNAL_OUTCOME_EVENTS_TABLE = "signal_outcome_events";

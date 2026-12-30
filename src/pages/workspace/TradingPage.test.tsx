@@ -5,7 +5,7 @@ const {
   mutateMock,
   providerMutateMock,
   useAnalyzeTradingMock,
-  useAnalyzeMarketDataMock,
+  useAnalyzeMarketDataWithHistoryMock,
   useGetMarketDataStatusMock,
   useAuthMock,
   refetchStatusMock,
@@ -13,7 +13,7 @@ const {
   mutateMock: vi.fn(),
   providerMutateMock: vi.fn(),
   useAnalyzeTradingMock: vi.fn(),
-  useAnalyzeMarketDataMock: vi.fn(),
+  useAnalyzeMarketDataWithHistoryMock: vi.fn(),
   useGetMarketDataStatusMock: vi.fn(),
   useAuthMock: vi.fn(),
   refetchStatusMock: vi.fn(),
@@ -22,7 +22,7 @@ const {
 vi.mock("@workspace/api-client-react", () => ({
   useGetWorkspaceMarketSnapshot: () => ({ isLoading: false, isError: false }),
   useAnalyzeTrading: useAnalyzeTradingMock,
-  useAnalyzeMarketData: useAnalyzeMarketDataMock,
+  useAnalyzeMarketDataWithHistory: useAnalyzeMarketDataWithHistoryMock,
   useGetMarketDataStatus: useGetMarketDataStatusMock,
 }));
 vi.mock("../../context/AuthContext", () => ({
@@ -79,8 +79,10 @@ describe("TradingPage", () => {
   beforeEach(() => {
     mutateMock.mockReset();
     providerMutateMock.mockReset();
+    useAnalyzeMarketDataWithHistoryMock.mockReset();
     useAuthMock.mockReset();
     refetchStatusMock.mockReset();
+    vi.stubGlobal("crypto", { randomUUID: () => "11111111-1111-4111-8111-111111111111" });
     useAuthMock.mockReturnValue({
       session: { access_token: "test-member-token", user: { id: "member-a" } },
     });
@@ -90,7 +92,7 @@ describe("TradingPage", () => {
       isError: false,
       error: null,
     }));
-    useAnalyzeMarketDataMock.mockImplementation(() => ({
+    useAnalyzeMarketDataWithHistoryMock.mockImplementation(() => ({
       mutate: (variables: unknown, options?: unknown) => providerMutateMock(variables, options),
       isPending: false,
       isError: false,
@@ -111,7 +113,10 @@ describe("TradingPage", () => {
       isError: false,
     }));
   });
-  afterEach(() => cleanup());
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+  });
 
   function useConfiguredProviderStatus() {
     useGetMarketDataStatusMock.mockReturnValue({
@@ -147,6 +152,17 @@ describe("TradingPage", () => {
       },
       lastSuccessfulUpdateAt: 1_800_000_000_000,
       warnings: [],
+      sourceTimeframes: ["30M", "1H", "4H", "1D"].map((timeframe) => ({
+        timeframe,
+        latestCandleTimestamp: 1_799_999_900_000,
+        candleCount: 100,
+        dataStatus: "available",
+      })),
+      historyPersistence: {
+        status: "not_applicable",
+        signalRecordId: null,
+        reason: "provider_not_eligible",
+      },
       analysis: {
         ...noTradeResult,
         requestedSymbol: symbol,
@@ -232,12 +248,33 @@ describe("TradingPage", () => {
     fireEvent.click(screen.getByTestId("button-analyze-provider"));
 
     await waitFor(() => expect(providerMutateMock).toHaveBeenCalledTimes(1));
-    expect(providerMutateMock.mock.calls[0][0]).toEqual({ data: { symbol: "XAUUSD" } });
+    expect(providerMutateMock.mock.calls[0][0]).toEqual({
+      data: {
+        symbol: "XAUUSD",
+        analysisRequestId: "11111111-1111-4111-8111-111111111111",
+      },
+    });
     resolveProviderRequest(0, "XAUUSD");
     expect(await screen.findByText("Live provider data")).toBeTruthy();
     expect(screen.getByText("Data by Twelve Data")).toBeTruthy();
     expect(screen.getByTestId("status-trading-decision").textContent).toBe("NO_TRADE");
+    expect(screen.getByTestId("signal-history-persistence-status").textContent).toContain("not eligible");
     expect(refetchStatusMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("reuses the same request ID when retrying one provider-analysis request", async () => {
+    useConfiguredProviderStatus();
+    render(<TradingPage />);
+    fireEvent.click(screen.getByTestId("button-analyze-provider"));
+    await waitFor(() => expect(providerMutateMock).toHaveBeenCalledTimes(1));
+    const first = providerMutateMock.mock.calls[0]?.[0] as { data: { analysisRequestId: string } };
+    const firstCallbacks = providerMutateMock.mock.calls[0]?.[1] as { onError?: (error: Error) => void };
+    act(() => firstCallbacks.onError?.(new Error("network error")));
+
+    fireEvent.click(screen.getByTestId("button-analyze-provider"));
+    await waitFor(() => expect(providerMutateMock).toHaveBeenCalledTimes(2));
+    const retry = providerMutateMock.mock.calls[1]?.[0] as { data: { analysisRequestId: string } };
+    expect(retry.data.analysisRequestId).toBe(first.data.analysisRequestId);
   });
 
   it("ignores provider results after the selected instrument changes", async () => {

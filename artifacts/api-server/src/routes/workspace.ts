@@ -17,6 +17,8 @@ import {
   SignalOutcomeLatestBatchResponseContract,
   SignalOutcomeEventResponseContract,
   SignalOutcomeStatsResponseContract,
+  type SignalHistoryCursorPayloadContract,
+  type SignalOutcomeCursorPayloadContract,
 } from "@workspace/api-zod";
 import { createRequireApprovedMembership } from "../middlewares/require-membership";
 import type { MembershipClientProvider } from "../middlewares/require-membership";
@@ -32,14 +34,10 @@ import {
   InvalidSignalHistoryCursorError,
 } from "../lib/signal-ledger/cursor";
 import {
-  SignalOutcomePersistenceError,
   SupabaseSignalOutcomeRepository,
   type SignalOutcomeRepository,
 } from "../lib/signal-outcomes/repository";
-import {
-  decodeSignalOutcomeCursor,
-  InvalidSignalOutcomeCursorError,
-} from "../lib/signal-outcomes/cursor";
+import { decodeSignalOutcomeCursor } from "../lib/signal-outcomes/cursor";
 import { BiquoteSignalOutcomeMarketSource } from "../lib/signal-outcomes/biquote-source";
 import { runSignalOutcomeMonitor } from "../lib/signal-outcomes/monitor";
 import {
@@ -225,18 +223,15 @@ export function createWorkspaceRouter(
       const normalizedSymbol = parsed.data.symbol.trim().toUpperCase();
       try {
         let existing = null;
-        try {
-          existing = await signalLedgerRepository.findByRequestId(userId, requestId);
-        } catch (error) {
-          req.log?.warn(
-            { errorType: error instanceof Error ? error.name : "unknown" },
-            "Signal-history idempotency lookup failed; analysis was not repeated",
-          );
-          res.status(503).json({
-            code: "HISTORY_UNAVAILABLE",
-            error: "Signal history is temporarily unavailable. Please retry.",
-          });
-          return;
+        if (marketDataService.getStatus().providerId === "biquote") {
+          try {
+            existing = await signalLedgerRepository.findByRequestId(userId, requestId);
+          } catch (error) {
+            req.log?.warn(
+              { errorType: error instanceof Error ? error.name : "unknown" },
+              "Signal-history idempotency lookup failed; provider analysis will continue",
+            );
+          }
         }
         if (existing) {
           if (existing.requestedSymbol.trim().toUpperCase() !== normalizedSymbol) {
@@ -350,7 +345,7 @@ export function createWorkspaceRouter(
         });
         return;
       }
-      let cursor;
+      let cursor: SignalHistoryCursorPayloadContract | undefined;
       if (parsed.data.cursor) {
         try {
           cursor = decodeSignalHistoryCursor(parsed.data.cursor);
@@ -411,7 +406,7 @@ export function createWorkspaceRouter(
         res.status(401).json({ code: "INVALID_TOKEN", error: "The authenticated workspace member could not be verified." });
         return;
       }
-      let cursor;
+      let cursor: SignalOutcomeCursorPayloadContract | undefined;
       if (parsed.data.cursor) {
         try {
           cursor = decodeSignalOutcomeCursor(parsed.data.cursor, parsed.data.signalId);
