@@ -393,7 +393,7 @@ export function readBiquoteMemberDisplayConfiguration(
   const feedMode = biquoteMode(env);
   const mappings = biquoteMappings(env.BIQUOTE_SYMBOL_MAP_JSON);
   const displayApproved =
-    env.MARKET_DATA_PUBLIC_DISPLAY_PROVIDER?.trim().toLowerCase() === "biquote" &&
+    env.BIQUOTE_MEMBER_DISPLAY_ENABLED?.trim().toLowerCase() === "true" &&
     env.BIQUOTE_EXTERNAL_DISPLAY_LICENSED?.trim().toLowerCase() === "true";
   const enabled = displayApproved &&
     mappings !== null;
@@ -413,7 +413,7 @@ export function readBiquoteMemberDisplayConfiguration(
     enabled: false,
     feedMode: null,
     symbolMappings: {},
-    message: "Member market snapshots are disabled until Biquote, an explicit feed classification, and licensing approval are configured.",
+    message: "Member market snapshots are disabled until BIQUOTE_MEMBER_DISPLAY_ENABLED, external-display licensing approval, an explicit feed classification, and valid symbol mappings are configured.",
   };
 }
 

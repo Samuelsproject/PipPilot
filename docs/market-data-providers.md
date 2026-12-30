@@ -46,13 +46,13 @@ For Twelve Data analysis:
 
 For Biquote analysis, set `MARKET_DATA_PROVIDER=biquote`, `BIQUOTE_EXTERNAL_DISPLAY_LICENSED=true`, and `BIQUOTE_FEED_MODE=delayed` (or `live` only with `BIQUOTE_LIVE_FEED_VERIFIED=true`). `BIQUOTE_SYMBOL_MAP_JSON`, `BIQUOTE_REQUESTS_PER_MINUTE`, and `BIQUOTE_REQUESTS_PER_DAY` are optional server-side settings; request limits default to 8/minute and 800/day. If `BIQUOTE_FEED_MODE` is absent, `MARKET_DATA_FEED_MODE` is used.
 
-For protected dashboard and Trading snapshots, additionally set `MARKET_DATA_PUBLIC_DISPLAY_PROVIDER=biquote`. This setting does not change `MARKET_DATA_PROVIDER`.
+For protected dashboard and Trading snapshots, additionally set `BIQUOTE_MEMBER_DISPLAY_ENABLED=true`. Member display requires this explicit server-side flag, `BIQUOTE_EXTERNAL_DISPLAY_LICENSED=true`, valid Biquote symbol mappings, and an explicit feed classification. It does not depend on `MARKET_DATA_PUBLIC_DISPLAY_PROVIDER`, `MARKET_DATA_PUBLIC_DISPLAY_ENABLED`, or `BIQUOTE_PUBLIC_DISPLAY_LICENSED`, and it does not change `MARKET_DATA_PROVIDER`.
 
 ## Public landing prices
 
 The compatibility route `GET /api/market-data/landing/{symbol}` is disabled. A valid allowlisted request below the preserved rate limit returns HTTP 503 with an unavailable error and no quote or OHLC data; invalid symbols return 400 and excess requests return 429. The route does not contact Biquote. The landing page displays an unavailable state instead of a price.
 
-No environment variable or combination of licensing/feed settings can enable this public route. In particular, `MARKET_DATA_PUBLIC_DISPLAY_ENABLED` and `BIQUOTE_PUBLIC_DISPLAY_LICENSED` do not activate public landing quotes. Do not set these flags to try to enable the route. This does not change the authenticated member snapshot path or its membership checks.
+No environment variable or combination of licensing/feed settings can enable this public route. In particular, `BIQUOTE_MEMBER_DISPLAY_ENABLED`, `MARKET_DATA_PUBLIC_DISPLAY_ENABLED`, and `BIQUOTE_PUBLIC_DISPLAY_LICENSED` do not activate public landing quotes. Do not set these flags to try to enable the route. This does not change the authenticated member snapshot path or its membership checks.
 
 Twelve Data mapping example (replace placeholders only after verifying the instrument and exchange in the provider catalog):
 

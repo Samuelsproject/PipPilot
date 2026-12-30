@@ -214,7 +214,7 @@ describe("server-enforced workspace membership", () => {
     }));
     const displayService = new BiquoteDisplayService({
       env: {
-        MARKET_DATA_PUBLIC_DISPLAY_PROVIDER: "biquote",
+        BIQUOTE_MEMBER_DISPLAY_ENABLED: "true",
         BIQUOTE_EXTERNAL_DISPLAY_LICENSED: "true",
         BIQUOTE_FEED_MODE: "delayed",
       },

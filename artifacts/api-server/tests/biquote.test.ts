@@ -231,7 +231,7 @@ describe('snapshot licensing',()=>{
   });
   it('displays provider-declared delayed data as delayed',async()=>{
     const service=new BiquoteDisplayService({
-      env:{...env,BIQUOTE_FEED_MODE:'live',BIQUOTE_LIVE_FEED_VERIFIED:'true'},
+      env:{...env,BIQUOTE_MEMBER_DISPLAY_ENABLED:'true',BIQUOTE_FEED_MODE:'live',BIQUOTE_LIVE_FEED_VERIFIED:'true'},
       clock,
       fetcher:async()=>Response.json({...quote,feedMode:'delayed'}),
     });
@@ -240,7 +240,7 @@ describe('snapshot licensing',()=>{
   });
   it('hides a fresh quote when live is configured but provider mode is missing',async()=>{
     const service=new BiquoteDisplayService({
-      env:{...env,BIQUOTE_FEED_MODE:'live',BIQUOTE_LIVE_FEED_VERIFIED:'true'},
+      env:{...env,BIQUOTE_MEMBER_DISPLAY_ENABLED:'true',BIQUOTE_FEED_MODE:'live',BIQUOTE_LIVE_FEED_VERIFIED:'true'},
       clock,
       fetcher:async()=>Response.json(quote),
     });
@@ -292,9 +292,9 @@ describe('snapshot licensing',()=>{
     expect(limited.body).toMatchObject({code:'REQUEST_RATE_LIMITED',retryAfterSeconds:60});
     expect(limited.body).not.toHaveProperty('quote');
   });
-  it('allows explicitly licensed member snapshots without enabling anonymous display',async()=>{
+  it('allows member snapshots independently of public-display configuration',async()=>{
     const memberEnv = {
-      MARKET_DATA_PUBLIC_DISPLAY_PROVIDER:'biquote',
+      BIQUOTE_MEMBER_DISPLAY_ENABLED:'true',
       BIQUOTE_EXTERNAL_DISPLAY_LICENSED:'true',
       BIQUOTE_FEED_MODE:'delayed',
     };
@@ -307,5 +307,114 @@ describe('snapshot licensing',()=>{
       .toMatchObject({dataMode:'delayed',quote:{price:2001}});
     expect(await service.getSnapshot('XAUUSD','visitor','landing'))
       .toMatchObject({dataMode:'unavailable',quote:null});
+  });
+  it('keeps member snapshots disabled when the explicit member flag is false',async()=>{
+    const fetcher=vi.fn(async()=>Response.json(quote));
+    const service=new BiquoteDisplayService({
+      env:{
+        BIQUOTE_MEMBER_DISPLAY_ENABLED:'false',
+        MARKET_DATA_PUBLIC_DISPLAY_PROVIDER:'biquote',
+        MARKET_DATA_PUBLIC_DISPLAY_ENABLED:'true',
+        BIQUOTE_EXTERNAL_DISPLAY_LICENSED:'true',
+        BIQUOTE_FEED_MODE:'delayed',
+      },
+      clock,
+      fetcher,
+    });
+    expect(await service.getSnapshot('XAUUSD','member:1','member'))
+      .toMatchObject({providerId:'none',dataMode:'unavailable',quote:null});
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+  it('requires external-display licensing approval for member snapshots',async()=>{
+    const fetcher=vi.fn(async()=>Response.json(quote));
+    const service=new BiquoteDisplayService({
+      env:{
+        BIQUOTE_MEMBER_DISPLAY_ENABLED:'true',
+        BIQUOTE_FEED_MODE:'delayed',
+      },
+      clock,
+      fetcher,
+    });
+    expect(await service.getSnapshot('XAUUSD','member:1','member'))
+      .toMatchObject({providerId:'none',dataMode:'unavailable',quote:null});
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+  it('keeps member snapshots disabled when configured Biquote symbol mappings are invalid',async()=>{
+    const fetcher=vi.fn(async()=>Response.json(quote));
+    const service=new BiquoteDisplayService({
+      env:{
+        BIQUOTE_MEMBER_DISPLAY_ENABLED:'true',
+        BIQUOTE_EXTERNAL_DISPLAY_LICENSED:'true',
+        BIQUOTE_FEED_MODE:'delayed',
+        BIQUOTE_SYMBOL_MAP_JSON:'{"XAUUSD":"../invalid"}',
+      },
+      clock,
+      fetcher,
+    });
+    expect(await service.getSnapshot('XAUUSD','member:1','member'))
+      .toMatchObject({providerId:'none',dataMode:'unavailable',quote:null});
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+  it('keeps public landing prices disabled even when member display is enabled',async()=>{
+    const memberService=new BiquoteDisplayService({
+      env:{
+        BIQUOTE_MEMBER_DISPLAY_ENABLED:'true',
+        BIQUOTE_EXTERNAL_DISPLAY_LICENSED:'true',
+        BIQUOTE_FEED_MODE:'delayed',
+      },
+      clock,
+      fetcher:async()=>Response.json({...quote,feedMode:'delayed'}),
+    });
+    expect(await memberService.getSnapshot('XAUUSD','member:1','member'))
+      .toMatchObject({dataMode:'delayed',quote:{price:2001}});
+
+    const app=express().use('/api',createPublicMarketDataRouter());
+    const landing=await request(app)
+      .get('/api/market-data/landing/XAUUSD')
+      .expect(503);
+    expect(landing.body).not.toHaveProperty('quote');
+    expect(landing.body).not.toHaveProperty('price');
+    expect(landing.body).not.toHaveProperty('bid');
+    expect(landing.body).not.toHaveProperty('ask');
+    expect(landing.body).not.toHaveProperty('candles');
+  });
+  it('requires operator verification and provider live metadata for live member prices',async()=>{
+    const unverified=new BiquoteDisplayService({
+      env:{
+        BIQUOTE_MEMBER_DISPLAY_ENABLED:'true',
+        BIQUOTE_EXTERNAL_DISPLAY_LICENSED:'true',
+        BIQUOTE_FEED_MODE:'live',
+      },
+      clock,
+      fetcher:async()=>Response.json({...quote,feedMode:'live'}),
+    });
+    expect(await unverified.getSnapshot('XAUUSD','member:1','member'))
+      .toMatchObject({dataMode:'unavailable',quote:null});
+
+    const missingProviderMode=new BiquoteDisplayService({
+      env:{
+        BIQUOTE_MEMBER_DISPLAY_ENABLED:'true',
+        BIQUOTE_EXTERNAL_DISPLAY_LICENSED:'true',
+        BIQUOTE_FEED_MODE:'live',
+        BIQUOTE_LIVE_FEED_VERIFIED:'true',
+      },
+      clock,
+      fetcher:async()=>Response.json(quote),
+    });
+    expect(await missingProviderMode.getSnapshot('XAUUSD','member:1','member'))
+      .toMatchObject({dataMode:'unavailable',quote:null});
+
+    const verified=new BiquoteDisplayService({
+      env:{
+        BIQUOTE_MEMBER_DISPLAY_ENABLED:'true',
+        BIQUOTE_EXTERNAL_DISPLAY_LICENSED:'true',
+        BIQUOTE_FEED_MODE:'live',
+        BIQUOTE_LIVE_FEED_VERIFIED:'true',
+      },
+      clock,
+      fetcher:async()=>Response.json({...quote,feedMode:'live'}),
+    });
+    expect(await verified.getSnapshot('XAUUSD','member:1','member'))
+      .toMatchObject({dataMode:'live',freshness:'fresh',quote:{price:2001}});
   });
 });
