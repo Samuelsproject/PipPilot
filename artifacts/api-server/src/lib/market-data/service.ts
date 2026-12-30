@@ -5,6 +5,7 @@ import type {
   MarketDataProviderStatusResponseConnectionState,
   MarketDataProviderStatusResponseDataMode,
   MarketDataQuote,
+  MarketDataSourceTimeframeContract,
   TradingAnalysisInputTimeframes,
   TradingAnalysisResponse,
   TradingTimeframe,
@@ -35,6 +36,23 @@ const USER_MIN_INTERVAL_MS = 10_000;
 const FRESH_QUOTE_MAX_AGE_MS = 5 * 60_000;
 const CRYPTO_QUOTE_MAX_AGE_MS = 2 * 60_000;
 const CONNECTION_FRESHNESS_MS = 2 * 60_000;
+
+export type MarketDataAnalysisResult = Omit<
+  MarketDataAnalysisResponse,
+  "historyPersistence" | "sourceTimeframes"
+> & {
+  sourceTimeframes: MarketDataSourceTimeframeContract[];
+};
+
+export interface MarketDataOutcomeObservation {
+  providerId: "biquote";
+  providerSymbol: string;
+  timeframe: TradingTimeframe;
+  dataMode: MarketDataAnalysisResponse["dataMode"];
+  freshness: MarketDataAnalysisResponse["freshness"];
+  fetchedAt: number;
+  candles: ProviderCandleSeries["candles"];
+}
 
 interface CachedBundle {
   cachedAt: number;
@@ -278,7 +296,7 @@ export class MarketDataService {
   async analyze(
     requestedSymbol: string,
     userId: string,
-  ): Promise<MarketDataAnalysisResponse> {
+  ): Promise<MarketDataAnalysisResult> {
     let now = this.clock();
     if (!this.config.configuration || !this.provider) {
       throw new MarketDataServiceError(
@@ -495,6 +513,18 @@ export class MarketDataService {
     const firstSeries = TIMEFRAMES
       .map((timeframe) => series[timeframe])
       .find((item): item is ProviderCandleSeries => item != null);
+    const sourceTimeframes = TIMEFRAMES.map((timeframe) => {
+      const timeframeSeries = series[timeframe];
+      const timeframeAnalysis = analysis.timeframes.find(
+        (item) => item.timeframe === timeframe,
+      );
+      return {
+        timeframe,
+        latestCandleTimestamp: timeframeSeries?.candles.at(-1)?.timestamp ?? null,
+        candleCount: timeframeSeries?.candles.length ?? 0,
+        dataStatus: timeframeAnalysis?.dataStatus ?? "missing",
+      } as const;
+    });
     const quoteResponse: MarketDataQuote | null = quote && !biquoteModeUnknown
       ? {
         symbol: quote.symbol,
@@ -515,7 +545,134 @@ export class MarketDataService {
       quote: quoteResponse,
       lastSuccessfulUpdateAt: this.lastSuccessfulUpdateAt,
       warnings: [...new Set(warnings)],
+      sourceTimeframes,
       analysis,
+    };
+  }
+
+  async fetchOutcomeObservation(
+    providerSymbol: string,
+    timeframe: TradingTimeframe,
+    requestedInstrument: string,
+  ): Promise<MarketDataOutcomeObservation> {
+    if (
+      !this.config.configuration ||
+      this.config.configuration.providerId !== "biquote" ||
+      this.provider?.id !== "biquote"
+    ) {
+      throw new MarketDataProviderError(
+        "not_configured",
+        "The active market-data provider is not Biquote.",
+      );
+    }
+    if (!/^[A-Za-z0-9][A-Za-z0-9./_-]{0,63}$/.test(providerSymbol)) {
+      throw new MarketDataProviderError(
+        "invalid_response",
+        "The persisted Biquote symbol is invalid.",
+      );
+    }
+
+    const baseline = analyzeTrading(
+      {
+        symbol: requestedInstrument,
+        timeframes: { "30M": [], "1H": [], "4H": [], "1D": [] },
+      },
+      this.clock(),
+    );
+    if (!baseline.canonicalSymbol) {
+      throw new MarketDataProviderError(
+        "invalid_response",
+        "The saved signal no longer has a verified Biquote instrument mapping.",
+      );
+    }
+    const currentMapping = resolveBiquoteSymbol(
+      baseline.canonicalSymbol,
+      this.config.configuration.symbolMappings,
+      requestedInstrument,
+    );
+    if (currentMapping.symbol.toUpperCase() !== providerSymbol.toUpperCase()) {
+      throw new MarketDataProviderError(
+        "invalid_response",
+        "The saved Biquote symbol does not match the current verified mapping.",
+      );
+    }
+
+    const instrument = { symbol: providerSymbol };
+    const [quote, series] = await Promise.all([
+      this.provider.fetchQuote(instrument),
+      this.provider.fetchCandles(instrument, timeframe),
+    ]);
+    const canonicalProviderSymbol = providerSymbol.toUpperCase();
+    if (
+      quote.symbol.toUpperCase() !== canonicalProviderSymbol ||
+      series.symbol.toUpperCase() !== canonicalProviderSymbol
+    ) {
+      throw new MarketDataProviderError(
+        "invalid_response",
+        "Biquote returned data for a different provider symbol.",
+      );
+    }
+
+    const now = this.clock();
+    const expectedOpen = baseline.marketSchedule === "continuous_24_7"
+      ? quote.marketOpen !== false
+      : quote.marketOpen === true;
+    const quoteAge = now - quote.timestamp;
+    const quoteFresh = Number.isSafeInteger(quote.timestamp) &&
+      quote.timestamp > 0 &&
+      quoteAge >= 0 &&
+      quoteAge <= CRYPTO_QUOTE_MAX_AGE_MS &&
+      quote.stale !== true &&
+      expectedOpen;
+    const interval = timeframe === "30M"
+      ? 30 * 60_000
+      : timeframe === "1H"
+        ? 60 * 60_000
+        : timeframe === "4H"
+          ? 4 * 60 * 60_000
+          : 24 * 60 * 60_000;
+    let previousTimestamp = 0;
+    for (const candle of series.candles) {
+      if (
+        !Number.isSafeInteger(candle.timestamp) ||
+        candle.timestamp <= previousTimestamp ||
+        [candle.open, candle.high, candle.low, candle.close].some(
+          (value) => !Number.isFinite(value) || value <= 0,
+        ) ||
+        candle.high < Math.max(candle.open, candle.close) ||
+        candle.low > Math.min(candle.open, candle.close) ||
+        candle.high < candle.low
+      ) {
+        throw new MarketDataProviderError(
+          "invalid_response",
+          "Biquote returned invalid outcome candles.",
+        );
+      }
+      previousTimestamp = candle.timestamp;
+    }
+    const latest = series.candles.at(-1);
+    const latestClose = latest ? latest.timestamp + interval : null;
+    const candleAge = latestClose == null ? null : now - latestClose;
+    const candlesFresh = candleAge != null &&
+      candleAge >= -30_000 &&
+      candleAge <= interval * 2;
+    const mode = resolveBiquoteFeedMode(
+      this.config.configuration.feedMode,
+      quote.providerFeedMode ?? "unknown",
+    );
+    return {
+      providerId: "biquote",
+      providerSymbol: series.symbol,
+      timeframe,
+      dataMode: mode ?? "unavailable",
+      freshness: quoteFresh && candlesFresh
+        ? "fresh"
+        : quote.timestamp > now + 30_000
+          ? "unavailable"
+          : "stale",
+      fetchedAt: now,
+      // BiquoteProvider returns only validated, confirmed (closed) candles.
+      candles: series.candles,
     };
   }
 }

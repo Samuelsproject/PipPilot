@@ -159,7 +159,10 @@ describe("server-enforced workspace membership", () => {
     const response = await request(app)
       .post("/api/workspace/market-data/analyze")
       .set("Authorization", `Bearer ${token}`)
-      .send({ symbol: "BTCUSD" })
+      .send({
+        symbol: "BTCUSD",
+        analysisRequestId: "44444444-4444-4444-8444-444444444444",
+      })
       .expect(403);
     expect(response.body.code).toBe(expectedCode);
   });
@@ -177,7 +180,10 @@ describe("server-enforced workspace membership", () => {
     const analysis = await request(app)
       .post("/api/workspace/market-data/analyze")
       .set("Authorization", "Bearer active-token")
-      .send({ symbol: "BTCUSD" })
+      .send({
+        symbol: "BTCUSD",
+        analysisRequestId: "44444444-4444-4444-8444-444444444444",
+      })
       .expect(503);
     expect(analysis.body.code).toBe("PROVIDER_NOT_CONFIGURED");
     expect(JSON.stringify(analysis.body)).not.toMatch(/api.?key|secret/i);

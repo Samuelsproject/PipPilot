@@ -1,4 +1,6 @@
 import { cleanup, render, screen } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DashboardPreviewPage } from './DashboardPreviewPage';
 import { WORKSPACE_NAV_ITEMS } from './workspace/WorkspaceLayout';
@@ -26,6 +28,13 @@ vi.mock('@workspace/api-client-react', async (importOriginal) => ({
   }),
 }));
 
+function renderWithQueryClient(ui: ReactNode) {
+  const queryClient = new QueryClient();
+  return render(
+    <QueryClientProvider client={queryClient}>{ui}</QueryClientProvider>,
+  );
+}
+
 describe('workspace authentication gate', () => {
   afterEach(() => cleanup());
 
@@ -37,7 +46,7 @@ describe('workspace authentication gate', () => {
       isApproved: false,
     });
 
-    render(<DashboardPreviewPage currentRoute="/app" onNavigate={vi.fn()} />);
+    renderWithQueryClient(<DashboardPreviewPage currentRoute="/app" onNavigate={vi.fn()} />);
 
     expect(screen.getByText('Verifying workspace session...')).toBeTruthy();
     expect(screen.queryByText('Dashboard Overview')).toBeNull();
@@ -51,7 +60,7 @@ describe('workspace authentication gate', () => {
       isApproved: false,
     });
 
-    render(<DashboardPreviewPage currentRoute="/app/admin" onNavigate={vi.fn()} />);
+    renderWithQueryClient(<DashboardPreviewPage currentRoute="/app/admin" onNavigate={vi.fn()} />);
 
     expect(screen.getByRole('heading', { name: 'Authentication Required' })).toBeTruthy();
     expect(screen.queryByText('Administrator Membership Management')).toBeNull();
@@ -65,7 +74,7 @@ describe('workspace authentication gate', () => {
       isApproved: false,
     });
 
-    render(<DashboardPreviewPage currentRoute="/app/trading" onNavigate={vi.fn()} />);
+    renderWithQueryClient(<DashboardPreviewPage currentRoute="/app/trading" onNavigate={vi.fn()} />);
 
     expect(screen.getByRole('heading', { name: 'Email Verification Required' })).toBeTruthy();
     expect(screen.queryByText('Trading Workspace')).toBeNull();
@@ -86,7 +95,7 @@ describe('workspace authentication gate', () => {
         refreshSession: vi.fn(),
       });
 
-      render(<DashboardPreviewPage currentRoute={route} onNavigate={vi.fn()} />);
+      renderWithQueryClient(<DashboardPreviewPage currentRoute={route} onNavigate={vi.fn()} />);
 
       expect(screen.getByTestId('membership-denial')).toBeTruthy();
       expect(screen.queryByTestId('membership-verification-required')).toBeNull();
@@ -109,7 +118,7 @@ describe('workspace authentication gate', () => {
       refreshSession: vi.fn(),
     });
 
-    render(<DashboardPreviewPage currentRoute="/app/mt5" onNavigate={vi.fn()} />);
+    renderWithQueryClient(<DashboardPreviewPage currentRoute="/app/mt5" onNavigate={vi.fn()} />);
 
     expect(screen.getByRole('heading', { name: heading })).toBeTruthy();
     expect(screen.getByTestId('membership-denial').textContent).toContain(
@@ -132,7 +141,7 @@ describe('workspace authentication gate', () => {
         refreshSession: vi.fn(),
       });
 
-      render(<DashboardPreviewPage currentRoute={route} onNavigate={vi.fn()} />);
+      renderWithQueryClient(<DashboardPreviewPage currentRoute={route} onNavigate={vi.fn()} />);
 
       expect(screen.queryByTestId('membership-denial')).toBeNull();
       expect(screen.queryByTestId('membership-verification-required')).toBeNull();
@@ -154,7 +163,7 @@ describe('workspace authentication gate', () => {
       refreshSession: vi.fn(),
     });
 
-    render(<DashboardPreviewPage currentRoute="/app/signals" onNavigate={vi.fn()} />);
+    renderWithQueryClient(<DashboardPreviewPage currentRoute="/app/signals" onNavigate={vi.fn()} />);
 
     expect(screen.getByTestId('membership-verification-required').textContent).toContain(
       'Membership service unavailable.',
