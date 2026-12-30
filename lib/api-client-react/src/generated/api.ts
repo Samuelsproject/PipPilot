@@ -666,12 +666,12 @@ export const getGetLandingMarketSnapshotUrl = (symbol: 'XAUUSD' | 'EURUSD' | 'US
 }
 
 /**
- * Returns a Biquote snapshot only for a fixed public symbol allowlist and only when explicit licensing approval and feed classification are configured.
- * @summary Get an approved public landing-page market snapshot
+ * The disabled public landing compatibility route always returns an error and no quote data.
+ * @summary Public landing-page market prices are disabled
  */
-export const getLandingMarketSnapshot = async (symbol: 'XAUUSD' | 'EURUSD' | 'US30', options?: Parameters<typeof customFetch>[1]): Promise<MarketDataSnapshotResponse> => {
+export const getLandingMarketSnapshot = async (symbol: 'XAUUSD' | 'EURUSD' | 'US30', options?: Parameters<typeof customFetch>[1]): Promise<never> => {
 
-  return customFetch<MarketDataSnapshotResponse>(getGetLandingMarketSnapshotUrl(symbol),
+  return customFetch<never>(getGetLandingMarketSnapshotUrl(symbol),
   {
     ...options,
     method: 'GET'

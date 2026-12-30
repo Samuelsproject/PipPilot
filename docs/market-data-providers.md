@@ -18,7 +18,7 @@ An analysis makes five provider calls (one quote plus four time-series requests)
 
 Biquote uses the fixed server-side API base `https://biquote.io/api`. It validates quote identity, positive bid/ask/mid values, provider-reported status, timestamps, freshness, and OHLC bar bounds. It caches quotes briefly, deduplicates concurrent requests, excludes developing candles from analysis, and treats zero FX/CFD volume as unavailable rather than traded volume. No Biquote API key is read or required by this adapter.
 
-Default provider mappings are XAUUSD, BTCUSD, EURUSD, and US30. Unknown instruments and broker aliases require an exact `BIQUOTE_SYMBOL_MAP_JSON` mapping; Biquote mappings cannot contain exchange names. Public landing snapshots are separately limited to XAUUSD, EURUSD, and US30. No database migration or persistent provider override is used.
+Default provider mappings are XAUUSD, BTCUSD, EURUSD, and US30. Unknown instruments and broker aliases require an exact `BIQUOTE_SYMBOL_MAP_JSON` mapping; Biquote mappings cannot contain exchange names. The legacy public landing route only accepts XAUUSD, EURUSD, and US30, but it is disabled and returns no quote or OHLC data. No database migration or persistent provider override is used.
 
 Live Biquote data is rejected at configuration time unless `BIQUOTE_LIVE_FEED_VERIFIED=true` is explicitly set. Provider-reported delayed data is labeled delayed even when the configured mode is live. Closed, stale, invalid, unknown-session, or future-dated quotes are not returned as current prices and cannot produce live signals. These safeguards do not establish feed entitlements or licensing rights; verify those directly with Biquote before setting any approval variable.
 
@@ -48,7 +48,11 @@ For Biquote analysis, set `MARKET_DATA_PROVIDER=biquote`, `BIQUOTE_EXTERNAL_DISP
 
 For protected dashboard and Trading snapshots, additionally set `MARKET_DATA_PUBLIC_DISPLAY_PROVIDER=biquote`. This setting does not change `MARKET_DATA_PROVIDER`.
 
-For anonymous landing snapshots, also require both `MARKET_DATA_PUBLIC_DISPLAY_ENABLED=true` and `BIQUOTE_PUBLIC_DISPLAY_LICENSED=true`, in addition to `BIQUOTE_EXTERNAL_DISPLAY_LICENSED=true`, an explicit feed mode, and live-feed verification when applicable. Missing or false values keep public quotes disabled. Do not configure approval values until the corresponding written licensing approval is confirmed.
+## Public landing prices
+
+The compatibility route `GET /api/market-data/landing/{symbol}` is disabled. A valid allowlisted request below the preserved rate limit returns HTTP 503 with an unavailable error and no quote or OHLC data; invalid symbols return 400 and excess requests return 429. The route does not contact Biquote. The landing page displays an unavailable state instead of a price.
+
+No environment variable or combination of licensing/feed settings can enable this public route. In particular, `MARKET_DATA_PUBLIC_DISPLAY_ENABLED` and `BIQUOTE_PUBLIC_DISPLAY_LICENSED` do not activate public landing quotes. Do not set these flags to try to enable the route. This does not change the authenticated member snapshot path or its membership checks.
 
 Twelve Data mapping example (replace placeholders only after verifying the instrument and exchange in the provider catalog):
 
@@ -59,7 +63,7 @@ Twelve Data mapping example (replace placeholders only after verifying the instr
 }
 ```
 
-The configuration readiness endpoint does not return the credential or symbol-map contents. It reports `configuration_required` until provider credentials, feed classification, and display approval are present. Anonymous landing snapshots return an unavailable state without contacting Biquote unless all public-display gates pass.
+The configuration readiness endpoint does not return the credential or symbol-map contents. It reports `configuration_required` until provider credentials, feed classification, and display approval are present. A valid anonymous landing request below the rate limit always returns unavailable without contacting Biquote, regardless of configuration.
 
 ## Data handling
 
@@ -67,7 +71,7 @@ The configuration readiness endpoint does not return the credential or symbol-ma
 - Bitcoin is treated as 24/7. Other instruments require provider confirmation that the market is open before a current signal can be shown; unknown or closed sessions are not treated as continuous trading.
 - A live signal requires a fresh quote and four sufficiently long, fresh timeframes. Delayed feeds, stale data, closed/unknown sessions, missing candles, malformed data, or provider failures return no live signal.
 - Biquote quotes are cached for up to five seconds and candles for up to 15 seconds; provider-backed analysis bundles are cached for 15 seconds. Freshness is re-evaluated when a cached quote is read. Expired or stale data is not labeled live.
-- The public API returns provenance and derived analysis, not the provider's raw candle series.
+- The anonymous landing quote endpoint is disabled; no public quote or candle API is exposed. Protected workspace market-data routes remain membership-gated.
 - Provider timeouts, provider quota responses, a per-user request limit, and conservative process-local credit budgets are enforced. A provider's own account-wide quota remains the final safeguard across application replicas.
 
 Official sources:
