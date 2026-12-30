@@ -1,3 +1,4 @@
+import { LandingSnapshot } from './MarketSnapshot';
 import React, { useState } from 'react';
 import { 
   ArrowRight, 
@@ -116,7 +117,7 @@ export const Hero: React.FC<HeroProps> = ({ onNavigate }) => {
                 <div className="hidden sm:block h-4 w-[1px] bg-[#1A363E]" />
                 <span className="text-xs font-mono font-medium text-[#E8F2EE] flex items-center gap-1.5">
                   <Activity className="w-3.5 h-3.5 text-[#16A36A]" />
-                  PipPilot Engine v2.4 <span className="text-[#A9BEB5] font-normal">• Live Market Context</span>
+                  PipPilot Engine v2.4 <span className="text-[#A9BEB5] font-normal">• Market snapshot</span>
                 </span>
               </div>
 
@@ -147,6 +148,8 @@ export const Hero: React.FC<HeroProps> = ({ onNavigate }) => {
               </button>
             </div>
 
+            <div className="px-4 pt-4 sm:px-6"><LandingSnapshot asset={selectedAsset} /></div>
+            <p className="px-4 pt-4 text-xs text-[#A9BEB5] sm:px-6">Illustrative chart and setup below · example patterns only, not current market data or provider analysis</p>
             {/* Mockup Dashboard Content Grid */}
             <div className="p-4 sm:p-6 grid grid-cols-1 lg:grid-cols-12 gap-6">
               {/* Left / Center: Interactive Simulated Chart Area (7 Cols) */}
@@ -165,9 +168,7 @@ export const Hero: React.FC<HeroProps> = ({ onNavigate }) => {
                     </p>
                   </div>
                   <div className="text-right">
-                    <span className="text-lg font-bold font-mono text-[#E8F2EE]">
-                      {selectedAsset === 'XAU/USD' ? '2,648.40' : selectedAsset === 'EUR/USD' ? '1.0842' : '43,890.10'}
-                    </span>
+                    <span className="text-sm font-bold font-mono text-[#A9BEB5]">Illustrative setup</span>
                     <p className="text-[11px] font-mono text-[#16A36A] flex items-center justify-end gap-0.5">
                       <TrendingUp className="w-3 h-3" /> Bullish Structure (SMC)
                     </p>
@@ -187,7 +188,7 @@ export const Hero: React.FC<HeroProps> = ({ onNavigate }) => {
                   {/* SMC / ICT Overlays annotations */}
                   <div className="absolute top-4 left-6 z-10 flex flex-wrap gap-2">
                     <span className="text-[10px] font-mono bg-[#9560E8]/20 border border-[#9560E8]/40 text-[#E8F2EE] px-2 py-0.5 rounded">
-                      FVG: 2,642.10 — 2,645.80
+                      FVG: sample zone
                     </span>
                     <span className="text-[10px] font-mono bg-[#168BFF]/20 border border-[#168BFF]/40 text-[#168BFF] px-2 py-0.5 rounded">
                       Asian Range Liquidity Swept
@@ -267,7 +268,7 @@ export const Hero: React.FC<HeroProps> = ({ onNavigate }) => {
                   <div className="z-10 flex items-center justify-between text-[11px] font-mono text-[#A9BEB5] pt-1 border-t border-[#1A363E]">
                     <span className="flex items-center gap-1">
                       <span className="w-1.5 h-1.5 rounded-full bg-[#16A36A]" />
-                      CRT Range: High 2,654.00 | Low 2,638.50
+                      Example range · not market prices
                     </span>
                     <span className="text-[#168BFF]">RSI: 58.4 (Neutral-Bull)</span>
                   </div>
@@ -307,7 +308,7 @@ export const Hero: React.FC<HeroProps> = ({ onNavigate }) => {
                   <div className="bg-[#101B20]/80 rounded-xl p-4 border border-[#16A36A]/30 space-y-3.5">
                     <div className="flex items-center justify-between">
                       <span className="text-[11px] font-mono font-bold px-2 py-0.5 rounded bg-[#16A36A]/20 text-[#16A36A] border border-[#16A36A]/40 uppercase tracking-wide">
-                        AI Signal Generated
+                        Illustrative Signal Example
                       </span>
                       <span className="text-xs font-mono text-[#A9BEB5]">Score: 89/100</span>
                     </div>
@@ -325,16 +326,16 @@ export const Hero: React.FC<HeroProps> = ({ onNavigate }) => {
                     {/* Execution Parameters */}
                     <div className="grid grid-cols-3 gap-2 text-center font-mono">
                       <div className="bg-[#152B30] p-2 rounded-lg border border-[#1A363E]">
-                        <span className="text-[10px] text-[#A9BEB5] block">Entry Level</span>
-                        <span className="text-xs font-bold text-[#E8F2EE]">2,644.20</span>
+                        <span className="text-[10px] text-[#A9BEB5] block">Entry</span>
+                        <span className="text-xs font-bold text-[#E8F2EE]">Example</span>
                       </div>
                       <div className="bg-[#152B30] p-2 rounded-lg border border-[#1A363E]">
-                        <span className="text-[10px] text-[#E05252] block">Stop Loss</span>
-                        <span className="text-xs font-bold text-[#E8F2EE]">2,639.80</span>
+                        <span className="text-[10px] text-[#E05252] block">Stop</span>
+                        <span className="text-xs font-bold text-[#E8F2EE]">Example</span>
                       </div>
                       <div className="bg-[#152B30] p-2 rounded-lg border border-[#1A363E]">
-                        <span className="text-[10px] text-[#16A36A] block">Take Profit</span>
-                        <span className="text-xs font-bold text-[#E8F2EE]">2,656.50</span>
+                        <span className="text-[10px] text-[#16A36A] block">Target</span>
+                        <span className="text-xs font-bold text-[#E8F2EE]">Example</span>
                       </div>
                     </div>
 

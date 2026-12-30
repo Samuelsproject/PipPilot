@@ -11,4 +11,5 @@ export type MarketDataAnalysisResponseProviderId = typeof MarketDataAnalysisResp
 
 export const MarketDataAnalysisResponseProviderId = {
   twelvedata: 'twelvedata',
+  biquote: 'biquote',
 } as const;

@@ -9,6 +9,7 @@ vi.mock('@workspace/api-client-react', async (importOriginal) => ({
   ...await importOriginal<typeof import('@workspace/api-client-react')>(),
   useAnalyzeTrading: () => ({ mutate: vi.fn(), isPending: false, isError: false }),
   useAnalyzeMarketData: () => ({ mutate: vi.fn(), isPending: false, isError: false }),
+  useGetWorkspaceMarketSnapshot: () => ({ isLoading: false, isError: false }),
   useGetMarketDataStatus: () => ({
     data: {
       providerId: 'none',

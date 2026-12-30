@@ -20,6 +20,7 @@ const {
 }));
 
 vi.mock("@workspace/api-client-react", () => ({
+  useGetWorkspaceMarketSnapshot: () => ({ isLoading: false, isError: false }),
   useAnalyzeTrading: useAnalyzeTradingMock,
   useAnalyzeMarketData: useAnalyzeMarketDataMock,
   useGetMarketDataStatus: useGetMarketDataStatusMock,

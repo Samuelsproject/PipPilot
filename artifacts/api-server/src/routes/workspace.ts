@@ -4,8 +4,10 @@ import {
   AnalyzeMarketDataResponse,
   AnalyzeTradingBody,
   AnalyzeTradingResponse,
+  GetWorkspaceMarketSnapshotParams,
   GetMarketDataStatusResponse,
   GetWorkspaceAccessResponse,
+  GetWorkspaceMarketSnapshotResponse,
 } from "@workspace/api-zod";
 import { createRequireApprovedMembership } from "../middlewares/require-membership";
 import type { MembershipClientProvider } from "../middlewares/require-membership";
@@ -15,12 +17,18 @@ import {
   MarketDataService,
   MarketDataServiceError,
 } from "../lib/market-data/service";
+import {
+  BiquoteDisplayService,
+  defaultBiquoteDisplayService,
+} from "../lib/market-data/biquote-display-service";
+import { sendProviderError } from "./public-market-data";
+import { MarketDataProviderError } from "../lib/market-data/types";
 
 const defaultMarketDataService = createDefaultMarketDataService();
-
 export function createWorkspaceRouter(
   provideClient?: MembershipClientProvider,
   marketDataService: MarketDataService = defaultMarketDataService,
+  displayService: BiquoteDisplayService = defaultBiquoteDisplayService,
 ): IRouter {
   const router: IRouter = Router();
 
@@ -73,6 +81,45 @@ export function createWorkspaceRouter(
   router.get("/workspace/market-data/status", (_req, res): void => {
     res.json(GetMarketDataStatusResponse.parse(marketDataService.getStatus()));
   });
+
+  router.get(
+    "/workspace/market-data/snapshot/:symbol",
+    async (req, res): Promise<void> => {
+      const params = GetWorkspaceMarketSnapshotParams.safeParse(req.params);
+      if (!params.success) {
+        res.status(400).json({
+          code: "SYMBOL_UNSUPPORTED",
+          error: "Enter a supported market symbol.",
+          retryAfterSeconds: null,
+        });
+        return;
+      }
+      const userId = req.membershipUser?.id;
+      if (!userId) {
+        res.status(401).json({
+          code: "INVALID_TOKEN",
+          error: "The authenticated workspace member could not be verified.",
+        });
+        return;
+      }
+
+      res.set("Cache-Control", "no-store");
+      try {
+        const snapshot = await displayService.getSnapshot(
+          params.data.symbol,
+          `member:${userId}`,
+          "member",
+        );
+        res.json(GetWorkspaceMarketSnapshotResponse.parse(snapshot));
+      } catch (error) {
+        req.log?.warn(
+          { providerCode: error instanceof MarketDataProviderError ? error.kind : "unexpected" },
+          "Workspace Biquote snapshot request was not completed",
+        );
+        sendProviderError(res, error);
+      }
+    },
+  );
 
   router.post("/workspace/market-data/analyze", async (req, res): Promise<void> => {
     const parsed = AnalyzeMarketDataBody.safeParse(req.body);

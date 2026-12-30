@@ -1,3 +1,4 @@
+import { MemberSnapshot } from '../../components/MarketSnapshot';
 import React from 'react';
 import {
   Activity,
@@ -10,8 +11,6 @@ import {
   Plug,
   Shield,
   Sparkles,
-  TrendingDown,
-  TrendingUp,
 } from 'lucide-react';
 import { NavigationRoute } from '../../types';
 import { useAuth } from '../../context/AuthContext';
@@ -19,7 +18,6 @@ import { membershipStatusLabel } from '../../lib/membership-status';
 import {
   CORE_ECONOMIC_EVENTS,
   MAX_SHARED_SIGNALS,
-  SAMPLE_WATCHLIST,
   SHARED_PLATFORM_SIGNALS,
 } from '../../data/workspaceData';
 
@@ -188,7 +186,7 @@ export const WorkspaceDashboardPage: React.FC<WorkspaceDashboardPageProps> = ({
             <div>
               <h3 className="text-sm font-bold text-[#E8F2EE]">Market Watchlist</h3>
               <p className="text-[11px] text-[#A9BEB5]">
-                Sample instrument snapshot (no live market feed connected)
+                {isApproved && membershipAccessVerified ? 'Provider snapshots · source time shown in your timezone' : 'Approved membership required for quotes'}
               </p>
             </div>
             <button
@@ -201,31 +199,13 @@ export const WorkspaceDashboardPage: React.FC<WorkspaceDashboardPageProps> = ({
             </button>
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 font-mono">
-            {SAMPLE_WATCHLIST.map((item) => (
-              <div
-                key={item.symbol}
-                className="p-3 rounded-xl bg-[#101B20] border border-[#1A363E] space-y-1"
-              >
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold text-[#E8F2EE]">{item.symbol}</span>
-                  {item.positive ? (
-                    <TrendingUp className="w-3.5 h-3.5 text-[#16A36A]" />
-                  ) : (
-                    <TrendingDown className="w-3.5 h-3.5 text-[#E05252]" />
-                  )}
-                </div>
-                <span className="block text-sm font-bold text-[#168BFF]">{item.price}</span>
-                <span
-                  className={`block text-[10px] font-semibold ${
-                    item.positive ? 'text-[#16A36A]' : 'text-[#E05252]'
-                  }`}
-                >
-                  {item.change} · {item.bias}
-                </span>
-              </div>
-            ))}
-          </div>
+          {isApproved && membershipAccessVerified && (
+            <div className="grid gap-2.5 sm:grid-cols-2">
+              {['XAUUSD', 'EURUSD', 'US30', 'BTCUSD'].map(instrument => (
+                <MemberSnapshot key={instrument} instrument={instrument} />
+              ))}
+            </div>
+          )}
         </div>
 
         <div className="lg:col-span-5 bg-[#152B30] border border-[#1A363E] rounded-2xl p-5 space-y-3">

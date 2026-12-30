@@ -10,12 +10,13 @@ import type {
   TradingTimeframe,
 } from "@workspace/api-zod";
 import { analyzeTrading } from "../trading-analysis";
+import { resolveBiquoteFeedMode } from "./biquote";
 import {
   createProviderFromConfiguration,
   readMarketDataConfiguration,
+  resolveBiquoteSymbol,
   resolveTwelveDataSymbol,
   statusResponse,
-  type TwelveDataConfiguration,
 } from "./config";
 import {
   MarketDataProviderError,
@@ -157,7 +158,11 @@ function forceNoTrade(
 class ProviderUsageBudget {
   private entries: UsageEntry[] = [];
 
-  reserve(now: number, credits: number, config: TwelveDataConfiguration): number | null {
+  reserve(
+    now: number,
+    credits: number,
+    config: { creditsPerMinute: number; creditsPerDay: number },
+  ): number | null {
     const cutoff = now - 60_000;
     const utcDay = new Date(now).toISOString().slice(0, 10);
     this.entries = this.entries.filter(
@@ -207,7 +212,7 @@ export class MarketDataService {
     this.config = readMarketDataConfiguration(this.env);
     this.provider = options.provider !== undefined
       ? options.provider
-      : createProviderFromConfiguration(this.config.configuration, options.fetcher);
+      : createProviderFromConfiguration(this.config.configuration, options.fetcher, this.clock, this.env);
   }
 
   getStatus(): MarketDataProviderStatusResponse {
@@ -274,7 +279,7 @@ export class MarketDataService {
     requestedSymbol: string,
     userId: string,
   ): Promise<MarketDataAnalysisResponse> {
-    const now = this.clock();
+    let now = this.clock();
     if (!this.config.configuration || !this.provider) {
       throw new MarketDataServiceError(
         503,
@@ -303,11 +308,17 @@ export class MarketDataService {
 
     let providerSymbol: ProviderSymbol;
     try {
-      providerSymbol = resolveTwelveDataSymbol(
-        baseline.canonicalSymbol,
-        this.config.configuration.symbolMappings,
-        requestedSymbol,
-      );
+      providerSymbol = this.config.configuration.providerId === "twelvedata"
+        ? resolveTwelveDataSymbol(
+          baseline.canonicalSymbol,
+          this.config.configuration.symbolMappings,
+          requestedSymbol,
+        )
+        : resolveBiquoteSymbol(
+          baseline.canonicalSymbol,
+          this.config.configuration.symbolMappings,
+          requestedSymbol,
+        );
     } catch (error) {
       throw asServiceError(error);
     }
@@ -365,6 +376,7 @@ export class MarketDataService {
       ) this.cache.set(cacheKey, bundle);
     }
 
+    now = this.clock();
     const quote = bundle?.quote ?? null;
     const series = bundle?.series ?? {};
     const timeframes: TradingAnalysisInputTimeframes = {};
@@ -379,7 +391,7 @@ export class MarketDataService {
     );
 
     const quoteAge = quote == null ? Number.POSITIVE_INFINITY : now - quote.timestamp;
-    const maxQuoteAge = baseline.marketSchedule === "continuous_24_7"
+    const maxQuoteAge = this.provider.id === "biquote" || baseline.marketSchedule === "continuous_24_7"
       ? CRYPTO_QUOTE_MAX_AGE_MS
       : FRESH_QUOTE_MAX_AGE_MS;
     const sessionKnownOpen = baseline.marketSchedule === "continuous_24_7"
@@ -388,22 +400,40 @@ export class MarketDataService {
     const quoteFresh = quote != null &&
       quoteAge >= 0 &&
       quoteAge <= maxQuoteAge &&
+      quote.stale !== true &&
+      (quote.quoteAgeSeconds == null || quote.quoteAgeSeconds * 1000 + now - bundle.cachedAt <= maxQuoteAge) &&
       sessionKnownOpen;
     const allTimeframesAvailable = TIMEFRAMES.every(
       (timeframe) => analysis.timeframes.find((item) => item.timeframe === timeframe)?.dataStatus === "available",
     );
     const anyProviderData = quote != null || Object.keys(series).length > 0;
+    const configuredMode = this.provider.id === "biquote"
+      ? quote
+        ? resolveBiquoteFeedMode(
+          this.config.configuration.feedMode,
+          quote.providerFeedMode ?? "unknown",
+        )
+        : null
+      : quote?.delayed
+        ? "delayed"
+        : this.config.configuration.feedMode;
+    const biquoteModeUnknown = this.provider.id === "biquote" &&
+      quote !== null &&
+      configuredMode === null;
     const freshness: MarketDataAnalysisResponse["freshness"] =
-      !anyProviderData
+      biquoteModeUnknown
+        ? "unavailable"
+        : !anyProviderData
         ? "unavailable"
         : quoteFresh && allTimeframesAvailable && analysis.marketFreshness === "fresh"
           ? "fresh"
           : "stale";
-    const configuredMode = this.config.configuration.feedMode;
     const dataMode: MarketDataProviderStatusResponseDataMode =
-      !anyProviderData
+      !anyProviderData ||
+      biquoteModeUnknown ||
+      (configuredMode === "live" && freshness !== "fresh")
         ? "unavailable"
-        : configuredMode;
+        : configuredMode ?? "unavailable";
     const canProduceCurrentSignal =
       configuredMode === "live" &&
       freshness === "fresh" &&
@@ -419,7 +449,7 @@ export class MarketDataService {
       analysisTimestamp: now,
       lastMarketTimestamp: quote?.timestamp ?? analysis.lastMarketTimestamp,
       marketFreshness: freshness,
-      currentPrice: quoteFresh ? quote.price : null,
+      currentPrice: quoteFresh && !biquoteModeUnknown ? quote.price : null,
       signal: canProduceCurrentSignal
         ? analysis.signal
         : forceNoTrade(
@@ -437,9 +467,11 @@ export class MarketDataService {
       TIMEFRAMES.every((timeframe) => series[timeframe] != null);
     if (completeFetch) {
       if (!cacheHit) this.lastSuccessfulUpdateAt = now;
-      this.lastConnectionState = freshness === "fresh" && configuredMode === "live"
-        ? "connected"
-        : "delayed";
+      this.lastConnectionState = biquoteModeUnknown
+        ? "disconnected"
+        : freshness === "fresh" && configuredMode === "live"
+          ? "connected"
+          : "delayed";
     } else {
       this.lastConnectionState = "disconnected";
     }
@@ -452,6 +484,7 @@ export class MarketDataService {
           : "One or more quotes or timeframes could not be retrieved.",
     );
     if (!quote) warnings.push("The latest quote is unavailable; no live signal was generated.");
+    if (biquoteModeUnknown) warnings.push("Biquote feed mode is unknown; no price or live signal is available.");
     if (!allTimeframesAvailable) warnings.push("All four sufficiently long, fresh timeframes are required for a signal.");
     if (configuredMode === "delayed") warnings.push("This feed is classified as delayed and cannot generate a live signal.");
     if (quote && !sessionKnownOpen) warnings.push("The provider does not confirm an open market session; live analysis is disabled.");
@@ -459,7 +492,7 @@ export class MarketDataService {
     const firstSeries = TIMEFRAMES
       .map((timeframe) => series[timeframe])
       .find((item): item is ProviderCandleSeries => item != null);
-    const quoteResponse: MarketDataQuote | null = quote
+    const quoteResponse: MarketDataQuote | null = quote && !biquoteModeUnknown
       ? {
         symbol: quote.symbol,
         exchange: quote.exchange ?? firstSeries?.exchange ?? null,
@@ -470,7 +503,7 @@ export class MarketDataService {
       : null;
 
     return {
-      providerId: "twelvedata",
+      providerId: this.provider.id,
       providerName: this.config.providerName,
       providerSymbol: providerSymbol.symbol,
       providerExchange: providerSymbol.exchange ?? quote?.exchange ?? firstSeries?.exchange ?? null,

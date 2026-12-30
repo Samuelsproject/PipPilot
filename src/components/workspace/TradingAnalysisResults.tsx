@@ -109,7 +109,7 @@ export function TradingAnalysisResults({
           <div className="sm:text-right">
             <p className="text-xl font-mono font-bold text-[#168BFF]">{formatPrice(analysis.currentPrice)}</p>
             <p className="text-[10px] text-[#A9BEB5]">
-              {provenance ? "verified provider quote" : "latest imported close"} ·{" "}
+              {provenance ? "provider quote timestamp" : "latest imported close"} ·{" "}
               {formatDate(provenance?.quote?.timestamp ?? analysis.lastMarketTimestamp)}
             </p>
           </div>
