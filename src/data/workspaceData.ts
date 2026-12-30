@@ -216,7 +216,7 @@ export const FAQ_ITEMS = [
   },
   {
     q: 'Is MetaTrader 5 (MT5) execution live right now?',
-    a: 'Not yet. The MT5 execution bridge is in development and is not connected to live broker terminals. Market-data display is separate from order execution; PipPilot does not send trades through MT5.',
+    a: 'Not yet. The MT5 execution bridge is currently in active development and not connected to live broker terminals. All signals, prices, and validation steps in the workspace are currently illustrative previews.',
   },
   {
     q: 'Why is Signal History empty?',
