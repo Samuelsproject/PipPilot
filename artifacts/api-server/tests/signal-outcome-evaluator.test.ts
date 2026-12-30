@@ -77,6 +77,18 @@ function candle(timestamp: number, values: Partial<SignalOutcomeMarketSnapshot["
   };
 }
 
+function expiryBoundaryTimes(timeframe: SignalOutcomeCandidate["setupTimeframe"]) {
+  const interval = { "30M": 1_800_000, "1H": 3_600_000, "4H": 14_400_000, "1D": 86_400_000 }[timeframe];
+  const firstCandleAt = Math.ceil((base + 5 * 60_000) / interval) * interval;
+  const boundaryCandleAt = firstCandleAt + interval;
+  return {
+    firstCandleAt,
+    boundaryCandleAt,
+    expiresAt: boundaryCandleAt + interval / 2,
+    now: boundaryCandleAt + interval + 10 * 60_000,
+  };
+}
+
 describe("signal outcome evaluation", () => {
   it.each(["30M", "1H", "4H", "1D"] as const)(
     "uses two post-generation complete candles for %s signals",
@@ -98,83 +110,104 @@ describe("signal outcome evaluation", () => {
     },
   );
 
-  it("returns ambiguous when an expiry-crossing candle touches the take-profit", () => {
-    const item = signal("30M", {
-      expiresAt: base + 75 * 60_000,
-    });
-    const firstCandleAt = base + 30 * 60_000;
-    const now = base + 100 * 60_000;
-    const result = evaluateSignalOutcome(item, snapshot("30M", [
-      candle(firstCandleAt, { open: 101, close: 101, low: 100, high: 102 }),
-      candle(firstCandleAt + 30 * 60_000, { low: 99, high: 111 }),
-    ], { fetchedAt: now }), now);
-    expect(result?.classification).toBe("ambiguous");
-    expect(result?.terminal).toBe(true);
-    expect(result?.observedPrice).toBeNull();
-    expect(result?.details["reason"]).toBe("expiry_inside_candle");
-    expect(result?.details["targetTouched"]).toBe("TP1");
-  });
+  it.each(["30M", "1H", "4H", "1D"] as const)(
+    "returns ambiguous when an expiry-crossing candle touches TP for %s",
+    (timeframe) => {
+      const { firstCandleAt, boundaryCandleAt, expiresAt, now } = expiryBoundaryTimes(timeframe);
+      const item = signal(timeframe, { expiresAt });
+      const result = evaluateSignalOutcome(item, snapshot(timeframe, [
+        candle(firstCandleAt, { open: 101, close: 101, low: 100, high: 102 }),
+        candle(boundaryCandleAt, { open: 104, close: 108, low: 103, high: 111 }),
+      ], { fetchedAt: now }), now);
+      expect(result?.classification).toBe("ambiguous");
+      expect(result?.terminal).toBe(true);
+      expect(result?.observedPrice).toBeNull();
+      expect(result?.details["reason"]).toBe("expiry_inside_candle");
+      expect(result?.details["targetTouched"]).toBe("TP1");
+    },
+  );
 
-  it("returns ambiguous when an expiry-crossing candle touches the entry range", () => {
-    const item = signal("30M", {
-      expiresAt: base + 75 * 60_000,
-    });
-    const firstCandleAt = base + 30 * 60_000;
-    const boundaryCandleAt = firstCandleAt + 30 * 60_000;
-    const now = base + 100 * 60_000;
-    const result = evaluateSignalOutcome(item, snapshot("30M", [
-      candle(firstCandleAt, { open: 104, close: 105, low: 103, high: 106 }),
-      candle(boundaryCandleAt, { open: 102, close: 100, low: 100, high: 104 }),
-    ], { fetchedAt: now }), now);
-    expect(result?.classification).toBe("ambiguous");
-    expect(result?.details["entryTouched"]).toBe(true);
-    expect(result?.observedPrice).toBeNull();
-  });
+  it.each(["30M", "1H", "4H", "1D"] as const)(
+    "returns ambiguous when an expiry-crossing candle touches SL for %s",
+    (timeframe) => {
+      const { firstCandleAt, boundaryCandleAt, expiresAt, now } = expiryBoundaryTimes(timeframe);
+      const item = signal(timeframe, { expiresAt });
+      const result = evaluateSignalOutcome(item, snapshot(timeframe, [
+        candle(firstCandleAt, { open: 101, close: 101, low: 100, high: 102 }),
+        candle(boundaryCandleAt, { open: 98, close: 97, low: 94, high: 98 }),
+      ], { fetchedAt: now }), now);
+      expect(result?.classification).toBe("ambiguous");
+      expect(result?.terminal).toBe(true);
+      expect(result?.observedPrice).toBeNull();
+      expect(result?.details["reason"]).toBe("expiry_inside_candle");
+      expect(result?.details["stopLossTouched"]).toBe(true);
+    },
+  );
 
-  it("returns ambiguous when an expiry-crossing candle touches the stop-loss after entry", () => {
-    const item = signal("30M", {
-      expiresAt: base + 75 * 60_000,
-    });
-    const firstCandleAt = base + 30 * 60_000;
-    const boundaryCandleAt = firstCandleAt + 30 * 60_000;
-    const now = base + 100 * 60_000;
-    const result = evaluateSignalOutcome(item, snapshot("30M", [
-      candle(firstCandleAt, { open: 101, close: 101, low: 100, high: 102 }),
-      candle(boundaryCandleAt, { open: 98, close: 97, low: 94, high: 100 }),
-    ], { fetchedAt: now }), now);
-    expect(result?.classification).toBe("ambiguous");
-    expect(result?.details["entryReached"]).toBe(true);
-    expect(result?.details["stopLossTouched"]).toBe(true);
-  });
+  it.each(["30M", "1H", "4H", "1D"] as const)(
+    "returns ambiguous when an expiry-crossing candle touches entry for %s",
+    (timeframe) => {
+      const { firstCandleAt, boundaryCandleAt, expiresAt, now } = expiryBoundaryTimes(timeframe);
+      const item = signal(timeframe, { expiresAt });
+      const result = evaluateSignalOutcome(item, snapshot(timeframe, [
+        candle(firstCandleAt, { open: 104, close: 105, low: 103, high: 106 }),
+        candle(boundaryCandleAt, { open: 102, close: 100, low: 100, high: 104 }),
+      ], { fetchedAt: now }), now);
+      expect(result?.classification).toBe("ambiguous");
+      expect(result?.terminal).toBe(true);
+      expect(result?.observedPrice).toBeNull();
+      expect(result?.details["reason"]).toBe("expiry_inside_candle");
+      expect(result?.details["entryTouched"]).toBe(true);
+    },
+  );
 
-  it("does not confirm expiry when the expiry-spanning candle is absent", () => {
-    const item = signal("30M", {
-      expiresAt: base + 75 * 60_000,
-    });
-    const firstCandleAt = base + 30 * 60_000;
-    const now = base + 100 * 60_000;
-    const result = evaluateSignalOutcome(item, snapshot("30M", [
-      candle(firstCandleAt, { open: 101, close: 101, low: 100, high: 102 }),
-    ], { fetchedAt: now }), now);
-    expect(result?.classification).toBe("insufficient_data");
-    expect(result?.details["reason"]).toBe("expiry_boundary_candle_unavailable");
-  });
+  it.each(["30M", "1H", "4H", "1D"] as const)(
+    "returns insufficient data when the expiry boundary candle is missing for %s",
+    (timeframe) => {
+      const { firstCandleAt, expiresAt, now } = expiryBoundaryTimes(timeframe);
+      const item = signal(timeframe, { expiresAt });
+      const result = evaluateSignalOutcome(item, snapshot(timeframe, [
+        candle(firstCandleAt, { open: 101, close: 101, low: 100, high: 102 }),
+      ], { fetchedAt: now }), now);
+      expect(result?.classification).toBe("insufficient_data");
+      expect(result?.details["reason"]).toBe("expiry_boundary_candle_unavailable");
+      expect(result?.observedPrice).toBeNull();
+    },
+  );
 
-  it("confirms expiry only when the expiry-crossing candle touches no relevant level", () => {
-    const item = signal("30M", {
-      expiresAt: base + 75 * 60_000,
-    });
-    const firstCandleAt = base + 30 * 60_000;
-    const boundaryCandleAt = firstCandleAt + 30 * 60_000;
-    const now = base + 100 * 60_000;
-    const result = evaluateSignalOutcome(item, snapshot("30M", [
-      candle(firstCandleAt, { open: 101, close: 101, low: 100, high: 102 }),
-      candle(boundaryCandleAt, { open: 104, close: 105, low: 103, high: 108 }),
-    ], { fetchedAt: now }), now);
-    expect(result?.classification).toBe("expired");
-    expect(result?.details["reason"]).toBe("expired_without_level_touch");
-    expect(result?.observedPrice).toBeNull();
-  });
+  it.each(["30M", "1H", "4H", "1D"] as const)(
+    "returns insufficient data when the expiry boundary candle is incomplete for %s",
+    (timeframe) => {
+      const { firstCandleAt, boundaryCandleAt, expiresAt, now } = expiryBoundaryTimes(timeframe);
+      const item = signal(timeframe, { expiresAt });
+      const result = evaluateSignalOutcome(item, snapshot(timeframe, [
+        candle(firstCandleAt, { open: 101, close: 101, low: 100, high: 102 }),
+        candle(boundaryCandleAt, { open: 104, close: 108, low: 99, high: 111, complete: false }),
+      ], { fetchedAt: now }), now);
+      expect(result?.classification).toBe("insufficient_data");
+      expect(result?.terminal).toBe(true);
+      expect(result?.details["reason"]).toBe("incomplete_candle");
+      expect(result?.classification).not.toBe("expired");
+      expect(result?.classification).not.toBe("target_reached");
+      expect(result?.classification).not.toBe("stop_loss_reached");
+      expect(result?.observedPrice).toBeNull();
+    },
+  );
+
+  it.each(["30M", "1H", "4H", "1D"] as const)(
+    "confirms expiry when the boundary candle touches no relevant level for %s",
+    (timeframe) => {
+      const { firstCandleAt, boundaryCandleAt, expiresAt, now } = expiryBoundaryTimes(timeframe);
+      const item = signal(timeframe, { expiresAt });
+      const result = evaluateSignalOutcome(item, snapshot(timeframe, [
+        candle(firstCandleAt, { open: 101, close: 101, low: 100, high: 102 }),
+        candle(boundaryCandleAt, { open: 104, close: 105, low: 103, high: 108 }),
+      ], { fetchedAt: now }), now);
+      expect(result?.classification).toBe("expired");
+      expect(result?.details["reason"]).toBe("expired_without_level_touch");
+      expect(result?.observedPrice).toBeNull();
+    },
+  );
 
   it("rejects non-live, stale, incomplete, and mismatched data without a price outcome", () => {
     const item = signal();
