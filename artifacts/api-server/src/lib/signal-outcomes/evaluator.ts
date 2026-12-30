@@ -229,7 +229,7 @@ export function evaluateSignalOutcome(
   const windowCandles = [...unique.values()].filter((candle) =>
     candle.timestamp >= firstCandleAt &&
     candle.timestamp < windowEnd &&
-    candle.timestamp + interval <= deadline
+    candle.timestamp < deadline
   );
   if (windowCandles.some((candle) =>
     candle.timestamp + interval <= now && !candle.complete,
@@ -240,15 +240,10 @@ export function evaluateSignalOutcome(
     .filter((candle) =>
       candle.complete &&
       candle.timestamp >= firstExpected &&
-      candle.timestamp + interval <= now,
+      candle.timestamp + interval <= now &&
+      candle.timestamp + interval <= deadline,
     )
     .sort((a, b) => a.timestamp - b.timestamp);
-  if (!eligible.length) {
-    if (now >= deadline) {
-      return empty("insufficient_data", true, "The monitoring window ended without complete post-generation Biquote candles.", snapshot.dataMode, snapshot.freshness, now, { reason: "no_post_signal_candles" });
-    }
-    return null;
-  }
 
   let expected = firstExpected;
   let entered = previous?.details["entryReached"] === true;
@@ -259,13 +254,6 @@ export function evaluateSignalOutcome(
     expected += interval;
     const entryTouched = touchesEntry(candle, signal);
     const levels = touchedLevels(candle, signal);
-    if (
-      candle.timestamp < deadline &&
-      candle.timestamp + interval > deadline &&
-      (entryTouched || levels.target || levels.stop)
-    ) {
-      return candleResult(candle, signal, snapshot, now, "ambiguous", true, "A candle crossed the expiry boundary while touching an entry or outcome level; order cannot be established.", { reason: "expiry_inside_candle", entryTouched, target: levels.target?.label ?? null, stopLossTouched: levels.stop });
-    }
     if (!entered && entryTouched) {
       if (levels.target || levels.stop) {
         return candleResult(candle, signal, snapshot, now, "ambiguous", true, "Entry and an outcome level were inside the same unresolved candle.", { reason: "entry_and_level_same_candle", entryReached: true });
@@ -284,6 +272,68 @@ export function evaluateSignalOutcome(
         return candleResult(candle, signal, snapshot, now, "target_reached", true, `A complete Biquote candle touched ${levels.target.label} after entry activation; execution is not verified.`, { reason: "target_touch", levelPrice: levels.target.price, target: levels.target.label, entryReached: true });
       }
     }
+  }
+
+  const crossesExpiry = expected < deadline && expected + interval > deadline;
+  if (crossesExpiry) {
+    const boundaryCandle = windowCandles.find((candle) =>
+      candle.timestamp === expected &&
+      candle.timestamp < deadline &&
+      candle.timestamp + interval > deadline,
+    );
+    if (!boundaryCandle || !boundaryCandle.complete || boundaryCandle.timestamp + interval > now) {
+      if (now >= deadline) {
+        return empty(
+          "insufficient_data",
+          true,
+          "The candle spanning signal expiry is unavailable or incomplete; no expiry outcome was inferred.",
+          snapshot.dataMode,
+          "unavailable",
+          now,
+          { reason: "expiry_boundary_candle_unavailable", entryReached: entered },
+        );
+      }
+      return null;
+    }
+
+    const entryTouched = touchesEntry(boundaryCandle, signal);
+    const levels = touchedLevels(boundaryCandle, signal);
+    if (entryTouched || levels.target || levels.stop) {
+      return empty(
+        "ambiguous",
+        true,
+        "A complete candle crossed signal expiry while touching an entry or outcome level; OHLC data cannot establish when the touch occurred.",
+        snapshot.dataMode,
+        snapshot.freshness,
+        now,
+        {
+          reason: "expiry_inside_candle",
+          entryReached: entered,
+          entryTouched,
+          targetTouched: levels.target?.label ?? null,
+          stopLossTouched: levels.stop,
+        },
+      );
+    }
+
+    return empty(
+      entered ? "expired" : "not_actionable",
+      true,
+      entered
+        ? "The signal expired without a relevant level touch in the expiry-spanning candle."
+        : "The signal expired before its original entry range was reached.",
+      snapshot.dataMode,
+      snapshot.freshness,
+      now,
+      { reason: entered ? "expired_without_level_touch" : "expired_before_entry", entryReached: entered },
+    );
+  }
+
+  if (!eligible.length) {
+    if (now >= deadline) {
+      return empty("insufficient_data", true, "The monitoring window ended without complete post-generation Biquote candles.", snapshot.dataMode, snapshot.freshness, now, { reason: "no_post_signal_candles" });
+    }
+    return null;
   }
 
   const last = eligible.at(-1)!;

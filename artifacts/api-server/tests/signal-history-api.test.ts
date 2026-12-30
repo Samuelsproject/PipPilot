@@ -81,6 +81,7 @@ describe("authenticated Signal History routes", () => {
       .get("/workspace/signals?limit=10")
       .set("Authorization", "Bearer member-token");
     expect(response.status).toBe(200);
+    expect(response.headers["cache-control"]).toBe("no-store");
     expect(response.body).toEqual({ records: [], limit: 10, nextCursor: null });
     expect(state.ledgerRepository.list).toHaveBeenCalledWith(
       USER_ID,
@@ -92,6 +93,7 @@ describe("authenticated Signal History routes", () => {
     const state = testApp({ member: true });
     const response = await request(state.app).get("/workspace/signals");
     expect(response.status).toBe(401);
+    expect(response.headers["cache-control"]).toBe("no-store");
     expect(response.body.code).toBe("AUTH_REQUIRED");
     expect(state.ledgerRepository.list).not.toHaveBeenCalled();
   });
@@ -105,8 +107,29 @@ describe("authenticated Signal History routes", () => {
       .get("/workspace/signal-outcomes/latest?signalIds=11111111-1111-4111-8111-111111111111")
       .set("Authorization", "Bearer member-token");
     expect(first.status).toBe(200);
+    expect(first.headers["cache-control"]).toBe("no-store");
     expect(second.status).toBe(429);
+    expect(second.headers["cache-control"]).toBe("no-store");
     expect(second.body.code).toBe("REQUEST_RATE_LIMITED");
+  });
+
+  it("sets no-store on every member signal and outcome endpoint before authentication errors", async () => {
+    const { app } = testApp({ member: false });
+    const signalId = "11111111-1111-4111-8111-111111111111";
+    const eventId = "33333333-3333-4333-8333-333333333333";
+    const paths = [
+      "/workspace/signals",
+      `/workspace/signal-outcomes/events?signalId=${signalId}`,
+      `/workspace/signal-outcomes/latest?signalIds=${signalId}`,
+      `/workspace/signal-outcomes/event?signalId=${signalId}&eventId=${eventId}`,
+      "/workspace/signal-outcomes/stats",
+    ];
+
+    for (const path of paths) {
+      const response = await request(app).get(path);
+      expect(response.status, path).toBe(401);
+      expect(response.headers["cache-control"], path).toBe("no-store");
+    }
   });
 
   it("does not reveal outcome records when the requested signal is not owned", async () => {
@@ -119,6 +142,7 @@ describe("authenticated Signal History routes", () => {
       .get("/workspace/signal-outcomes/latest?signalIds=11111111-1111-4111-8111-111111111111")
       .set("Authorization", "Bearer member-token");
     expect(response.status).toBe(404);
+    expect(response.headers["cache-control"]).toBe("no-store");
     expect(response.body.code).toBe("SIGNAL_NOT_FOUND");
     expect(getSignals).toHaveBeenCalledWith(USER_ID, ["11111111-1111-4111-8111-111111111111"]);
     expect(getLatestMany).not.toHaveBeenCalled();

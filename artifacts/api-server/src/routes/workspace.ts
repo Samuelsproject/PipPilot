@@ -1,4 +1,4 @@
-import { Router, type IRouter, type Response } from "express";
+import { Router, type IRouter, type RequestHandler, type Response } from "express";
 import {
   AnalyzeTradingBody,
   AnalyzeTradingResponse,
@@ -102,7 +102,14 @@ export function createWorkspaceRouter(
   const rateLimit = (scope: string, configured: number | undefined, fallback: number) =>
     createUserRateLimit({ scope, maxRequests: configured ?? fallback });
   const outcomeRateLimit = rateLimit("workspace-signal-outcomes", rateLimitOverrides.outcomes, 60);
+  const noStoreMemberSignalResponse: RequestHandler = (_req, res, next) => {
+    res.setHeader("Cache-Control", "no-store");
+    next();
+  };
 
+  // Set this before the membership gate so auth and validation errors are no-store too.
+  router.use("/workspace/signals", noStoreMemberSignalResponse);
+  router.use("/workspace/signal-outcomes", noStoreMemberSignalResponse);
   // Keep all workspace data APIs under this prefix so they inherit this gate.
   router.use(
     "/workspace",
