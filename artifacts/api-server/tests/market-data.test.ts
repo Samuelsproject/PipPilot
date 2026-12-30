@@ -55,19 +55,24 @@ function makeProvider(options: {
   marketOpen?: boolean | null;
   failQuote?: boolean;
   failTimeframe?: TradingTimeframe;
+  shortTimeframe?: TradingTimeframe;
+  providerId?: "twelvedata" | "biquote";
+  providerFeedMode?: "live" | "delayed" | "unknown";
 } = {}): MarketDataProvider {
-  const now = options.now?.() ?? FIXED_NOW;
+  const getNow = () => options.now?.() ?? FIXED_NOW;
+  const providerId = options.providerId ?? "twelvedata";
   return {
-    id: "twelvedata",
-    name: "Twelve Data",
+    id: providerId,
+    name: providerId === "biquote" ? "Biquote" : "Twelve Data",
     fetchQuote: vi.fn(async (instrument: ProviderSymbol): Promise<ProviderQuote> => {
       if (options.failQuote) throw new MarketDataProviderError("timeout", "timed out");
       return {
         symbol: instrument.symbol,
         exchange: instrument.exchange ?? "Test Exchange",
         price: 2_059.5,
-        timestamp: options.quoteTimestamp ?? now - 30_000,
+        timestamp: options.quoteTimestamp ?? getNow() - 30_000,
         marketOpen: options.marketOpen === undefined ? true : options.marketOpen,
+        ...(options.providerFeedMode ? { providerFeedMode: options.providerFeedMode } : {}),
       };
     }),
     fetchCandles: vi.fn(async (
@@ -77,8 +82,12 @@ function makeProvider(options: {
       if (options.failTimeframe === timeframe) {
         throw new MarketDataProviderError("unavailable", "unavailable");
       }
+      const series = makeSeries(timeframe, getNow());
       return {
-        ...makeSeries(timeframe, now),
+        ...series,
+        candles: options.shortTimeframe === timeframe
+          ? series.candles.slice(-10)
+          : series.candles,
         symbol: instrument.symbol,
         exchange: instrument.exchange ?? "Test Exchange",
       };
@@ -92,6 +101,17 @@ function configuredEnvironment(mode = "live"): Record<string, string> {
     TWELVE_DATA_API_KEY: "unit-test-placeholder-not-a-credential",
     MARKET_DATA_EXTERNAL_DISPLAY_LICENSED: "true",
     MARKET_DATA_FEED_MODE: mode,
+  };
+}
+
+function configuredBiquoteEnvironment(
+  mode: "live" | "delayed",
+): Record<string, string> {
+  return {
+    MARKET_DATA_PROVIDER: "biquote",
+    BIQUOTE_EXTERNAL_DISPLAY_LICENSED: "true",
+    BIQUOTE_FEED_MODE: mode,
+    ...(mode === "live" ? { BIQUOTE_LIVE_FEED_VERIFIED: "true" } : {}),
   };
 }
 
@@ -367,6 +387,105 @@ describe("Twelve Data adapter", () => {
 });
 
 describe("provider-backed analysis service", () => {
+  it("reports a healthy delayed Biquote connection without labelling it live", async () => {
+    const service = new MarketDataService({
+      env: configuredBiquoteEnvironment("delayed"),
+      clock: () => FIXED_NOW,
+      provider: makeProvider({
+        providerId: "biquote",
+        providerFeedMode: "unknown",
+      }),
+    });
+
+    const response = await service.analyze("XAUUSD", "member-delayed");
+    const status = service.getStatus();
+
+    expect(response.dataMode).toBe("delayed");
+    expect(response.freshness).toBe("fresh");
+    expect(status.connectionState).toBe("connected");
+    expect(status.dataMode).toBe("delayed");
+    expect(status.lastSuccessfulUpdateAt).toBe(FIXED_NOW);
+  });
+
+  it("reports a healthy verified live Biquote connection as connected and live", async () => {
+    const service = new MarketDataService({
+      env: configuredBiquoteEnvironment("live"),
+      clock: () => FIXED_NOW,
+      provider: makeProvider({
+        providerId: "biquote",
+        providerFeedMode: "live",
+      }),
+    });
+
+    const response = await service.analyze("XAUUSD", "member-live");
+    const status = service.getStatus();
+
+    expect(response.dataMode).toBe("live");
+    expect(response.freshness).toBe("fresh");
+    expect(status.connectionState).toBe("connected");
+    expect(status.dataMode).toBe("live");
+    expect(status.lastSuccessfulUpdateAt).toBe(FIXED_NOW);
+  });
+
+  it("does not report connected or a successful-update timestamp after a provider request fails", async () => {
+    const service = new MarketDataService({
+      env: configuredBiquoteEnvironment("delayed"),
+      clock: () => FIXED_NOW,
+      provider: makeProvider({
+        providerId: "biquote",
+        providerFeedMode: "unknown",
+        failTimeframe: "4H",
+      }),
+    });
+
+    await service.analyze("XAUUSD", "member-provider-failure");
+    const status = service.getStatus();
+
+    expect(status.connectionState).toBe("disconnected");
+    expect(status.dataMode).toBe("delayed");
+    expect(status.lastSuccessfulUpdateAt).toBeNull();
+  });
+
+  it("does not report connected or advance the update time for stale quotes", async () => {
+    const service = new MarketDataService({
+      env: configuredBiquoteEnvironment("delayed"),
+      clock: () => FIXED_NOW,
+      provider: makeProvider({
+        providerId: "biquote",
+        providerFeedMode: "unknown",
+        quoteTimestamp: FIXED_NOW - 10 * 60_000,
+      }),
+    });
+
+    const response = await service.analyze("XAUUSD", "member-stale");
+    const status = service.getStatus();
+
+    expect(response.freshness).toBe("stale");
+    expect(status.connectionState).toBe("disconnected");
+    expect(status.lastSuccessfulUpdateAt).toBeNull();
+  });
+
+  it("does not report connected or advance the update time for incomplete timeframes", async () => {
+    const service = new MarketDataService({
+      env: configuredBiquoteEnvironment("delayed"),
+      clock: () => FIXED_NOW,
+      provider: makeProvider({
+        providerId: "biquote",
+        providerFeedMode: "unknown",
+        shortTimeframe: "4H",
+      }),
+    });
+
+    const response = await service.analyze("XAUUSD", "member-incomplete");
+    const status = service.getStatus();
+
+    expect(response.freshness).toBe("stale");
+    expect(response.analysis.timeframes.find((item) => item.timeframe === "4H")?.dataStatus)
+      .not.toBe("available");
+    expect(status.connectionState).toBe("disconnected");
+    expect(status.lastSuccessfulUpdateAt).toBeNull();
+  });
+
   it("rejects stale quotes and never returns a live signal", async () => {
     const provider = makeProvider({ quoteTimestamp: FIXED_NOW - 10 * 60_000 });
     const service = new MarketDataService({
