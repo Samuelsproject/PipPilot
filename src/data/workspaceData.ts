@@ -1,6 +1,4 @@
-import { EconomicEvent, TradingSignal } from '../types';
-
-export const MAX_SHARED_SIGNALS = 10;
+import { EconomicEvent } from '../types';
 
 export type AssetSymbol = 'XAU/USD' | 'EUR/USD' | 'GBP/USD' | 'US30';
 export type TimeframeOption = 'M5' | 'M15' | 'H1' | 'H4' | 'D1';
@@ -144,177 +142,6 @@ export const CORE_ECONOMIC_EVENTS: EconomicEvent[] = [
   },
 ];
 
-// Preserves the maximum of 10 shared platform signals
-const RAW_SHARED_SIGNALS: TradingSignal[] = [
-  {
-    id: 'SIG-842',
-    pair: 'XAU/USD',
-    direction: 'BUY',
-    timeframe: 'H1 / M15',
-    strategy: 'SMC Order Block',
-    entryPrice: 2644.2,
-    stopLoss: 2639.8,
-    takeProfit: 2656.5,
-    riskReward: '1 : 2.8',
-    confidence: 89,
-    status: 'PENDING_APPROVAL',
-    outcome: 'PENDING',
-    timestamp: 'Today 09:45 GMT',
-    analysisReasoning:
-      'H1 Bullish Order Block + 15m Fair Value Gap fill following London sell-side liquidity purge.',
-  },
-  {
-    id: 'SIG-841',
-    pair: 'XAU/USD',
-    direction: 'BUY',
-    timeframe: 'H1 / M15',
-    strategy: 'SMC Order Block',
-    entryPrice: 2638.5,
-    stopLoss: 2632.0,
-    takeProfit: 2654.5,
-    riskReward: '1 : 2.46',
-    confidence: 88,
-    status: 'EXECUTED',
-    outcome: 'TP_HIT',
-    timestamp: 'Yesterday 09:15 GMT',
-    analysisReasoning:
-      'London session liquidity sweep below 2635, retested H1 bullish order block with clean displacement.',
-  },
-  {
-    id: 'SIG-840',
-    pair: 'EUR/USD',
-    direction: 'NO_TRADE',
-    timeframe: 'M15',
-    strategy: 'Market Choppiness Filter',
-    confidence: 94,
-    status: 'DISMISSED',
-    outcome: 'PROTECTED',
-    timestamp: 'Yesterday 14:00 GMT',
-    analysisReasoning:
-      'Choppiness Index > 62.0 inside tight consolidation ahead of ECB rate remarks. Capital preserved.',
-  },
-  {
-    id: 'SIG-839',
-    pair: 'US30',
-    direction: 'SELL',
-    timeframe: 'M5 / M15',
-    strategy: 'ICT Silver Bullet',
-    entryPrice: 43920,
-    stopLoss: 44010,
-    takeProfit: 43680,
-    riskReward: '1 : 2.67',
-    confidence: 85,
-    status: 'EXECUTED',
-    outcome: 'TP_HIT',
-    timestamp: '2 Days Ago 15:30 GMT',
-    analysisReasoning:
-      'New York open fair value gap rejection after creating equal highs liquidity inducement.',
-  },
-  {
-    id: 'SIG-838',
-    pair: 'GBP/USD',
-    direction: 'BUY',
-    timeframe: 'H1 / M15',
-    strategy: 'CRT Range Expansion',
-    entryPrice: 1.2945,
-    stopLoss: 1.2920,
-    takeProfit: 1.3005,
-    riskReward: '1 : 2.40',
-    confidence: 84,
-    status: 'APPROVED',
-    outcome: 'BREAKEVEN',
-    timestamp: '3 Days Ago 08:40 GMT',
-    analysisReasoning:
-      'CRT initial balance sweep followed by clean M15 displacement reclaim above session open.',
-  },
-  {
-    id: 'SIG-837',
-    pair: 'EUR/USD',
-    direction: 'SELL',
-    timeframe: 'H4 / H1',
-    strategy: 'SMC Order Block',
-    entryPrice: 1.0892,
-    stopLoss: 1.0915,
-    takeProfit: 1.0835,
-    riskReward: '1 : 2.48',
-    confidence: 82,
-    status: 'EXECUTED',
-    outcome: 'SL_HIT',
-    timestamp: '4 Days Ago 13:10 GMT',
-    analysisReasoning:
-      'H4 bearish breaker retest invalidated during sudden US Treasury yield reversal.',
-  },
-  {
-    id: 'SIG-836',
-    pair: 'GBP/USD',
-    direction: 'NO_TRADE',
-    timeframe: 'M15',
-    strategy: 'Market Choppiness Filter',
-    confidence: 91,
-    status: 'DISMISSED',
-    outcome: 'PROTECTED',
-    timestamp: '5 Days Ago 11:20 GMT',
-    analysisReasoning:
-      'Conflicted M15 vs H4 orderflow and widened broker spread ahead of US PPI print.',
-  },
-  {
-    id: 'SIG-835',
-    pair: 'XAU/USD',
-    direction: 'SELL',
-    timeframe: 'M15',
-    strategy: 'ICT Silver Bullet',
-    entryPrice: 2661.0,
-    stopLoss: 2666.5,
-    takeProfit: 2647.0,
-    riskReward: '1 : 2.55',
-    confidence: 87,
-    status: 'REJECTED',
-    outcome: 'PROTECTED',
-    timestamp: '6 Days Ago 15:15 GMT',
-    analysisReasoning:
-      'Trader declined setup due to personal exposure limit prior to London Fix.',
-  },
-  {
-    id: 'SIG-834',
-    pair: 'US30',
-    direction: 'BUY',
-    timeframe: 'H1 / M15',
-    strategy: 'CRT Range Expansion',
-    entryPrice: 43540,
-    stopLoss: 43420,
-    takeProfit: 43840,
-    riskReward: '1 : 2.50',
-    confidence: 86,
-    status: 'EXECUTED',
-    outcome: 'TP_HIT',
-    timestamp: '1 Week Ago 14:45 GMT',
-    analysisReasoning:
-      'Swept prior day low liquidity with bullish CRT range expansion into New York afternoon.',
-  },
-  {
-    id: 'SIG-833',
-    pair: 'EUR/USD',
-    direction: 'BUY',
-    timeframe: 'H1',
-    strategy: 'SMC Order Block',
-    entryPrice: 1.0795,
-    stopLoss: 1.0772,
-    takeProfit: 1.0852,
-    riskReward: '1 : 2.48',
-    confidence: 83,
-    status: 'EXECUTED',
-    outcome: 'TP_HIT',
-    timestamp: '1 Week Ago 08:15 GMT',
-    analysisReasoning:
-      'Daily demand discount alignment with London session CHoCH confirmation.',
-  },
-];
-
-export const SHARED_PLATFORM_SIGNALS: TradingSignal[] = RAW_SHARED_SIGNALS.slice(
-  0,
-  MAX_SHARED_SIGNALS
-);
-
 export const STRATEGY_MODULES = [
   {
     id: 'smc',
@@ -389,10 +216,10 @@ export const FAQ_ITEMS = [
   },
   {
     q: 'Is MetaTrader 5 (MT5) execution live right now?',
-    a: 'Not yet. The MT5 execution bridge is currently in active development and not connected to live broker terminals. All signals, prices, and validation steps in the workspace are currently illustrative previews.',
+    a: 'Not yet. The MT5 execution bridge is in development and is not connected to live broker terminals. Market-data display is separate from order execution; PipPilot does not send trades through MT5.',
   },
   {
-    q: 'Why is Signal History capped at 10 shared platform signals?',
-    a: 'PipPilotAi prioritizes high-confluence selectivity over signal spam and preserves a clean, auditable rolling feed of up to 10 shared platform signals for transparent review.',
+    q: 'Why is Signal History empty?',
+    a: 'Signal History displays only genuine saved analysis records. It does not use sample signals, so it remains empty until real records are available.',
   },
 ];

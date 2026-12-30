@@ -17,8 +17,6 @@ import { useAuth } from '../../context/AuthContext';
 import { membershipStatusLabel } from '../../lib/membership-status';
 import {
   CORE_ECONOMIC_EVENTS,
-  MAX_SHARED_SIGNALS,
-  SHARED_PLATFORM_SIGNALS,
 } from '../../data/workspaceData';
 
 interface WorkspaceDashboardPageProps {
@@ -38,8 +36,6 @@ export const WorkspaceDashboardPage: React.FC<WorkspaceDashboardPageProps> = ({
     userRole,
     isApproved,
   } = useAuth();
-  const recentSignals = SHARED_PLATFORM_SIGNALS.slice(0, 3);
-
   return (
     <div className="space-y-6">
       {/* 1. Account & Connection Status + Quick Actions */}
@@ -248,10 +244,10 @@ export const WorkspaceDashboardPage: React.FC<WorkspaceDashboardPageProps> = ({
             <div>
               <h3 className="text-sm font-bold text-[#E8F2EE] flex items-center gap-2">
                 <Clock3 className="w-4 h-4 text-[#168BFF]" />
-                <span>Recent Signal Summaries</span>
+                <span>Signal History</span>
               </h3>
               <p className="text-[11px] text-[#A9BEB5]">
-                Sample shared platform feed (capped at {MAX_SHARED_SIGNALS} max records)
+                Only genuine saved analysis records are shown.
               </p>
             </div>
             <button
@@ -259,40 +255,18 @@ export const WorkspaceDashboardPage: React.FC<WorkspaceDashboardPageProps> = ({
               onClick={() => onNavigate('/app/signals')}
               className="text-xs font-bold text-[#168BFF] hover:underline flex items-center gap-1"
             >
-              <span>All Signals ({MAX_SHARED_SIGNALS} Max)</span>
+              <span>View Signal History</span>
               <ArrowRight className="w-3.5 h-3.5" />
             </button>
           </div>
 
-          <div className="space-y-2">
-            {recentSignals.map((sig) => (
-              <div
-                key={sig.id}
-                className="p-3 rounded-xl bg-[#101B20] border border-[#1A363E] flex flex-wrap items-center justify-between gap-2 text-xs font-mono"
-              >
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <span className="font-bold text-[#E8F2EE]">{sig.pair}</span>
-                  <span
-                    className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                      sig.direction === 'BUY'
-                        ? 'bg-[#16A36A]/20 text-[#16A36A]'
-                        : sig.direction === 'SELL'
-                        ? 'bg-[#E05252]/20 text-[#E05252]'
-                        : 'bg-[#E69A36]/20 text-[#E69A36]'
-                    }`}
-                  >
-                    {sig.direction === 'NO_TRADE' ? 'NO TRADE' : sig.direction}
-                  </span>
-                  <span className="text-[11px] text-[#A9BEB5] truncate">{sig.strategy}</span>
-                </div>
-                <div className="flex items-center gap-3">
-                  {sig.riskReward && (
-                    <span className="text-[#168BFF] font-bold">{sig.riskReward}</span>
-                  )}
-                  <span className="text-[10px] text-[#A9BEB5]">{sig.timestamp}</span>
-                </div>
-              </div>
-            ))}
+          <div
+            aria-live="polite"
+            className="p-4 rounded-xl bg-[#101B20] border border-[#1A363E] text-xs text-[#A9BEB5]"
+            data-testid="dashboard-signal-history-empty-state"
+            role="status"
+          >
+            No saved signal records are available yet. Sample signals are not shown.
           </div>
         </div>
 
