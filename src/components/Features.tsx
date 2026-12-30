@@ -73,14 +73,11 @@ const samplePastSignals: TradingSignal[] = [
     direction: 'BUY',
     timeframe: 'H1 / M15',
     strategy: 'SMC Order Block',
-    entryPrice: 2638.5,
-    stopLoss: 2632.0,
-    takeProfit: 2654.5,
     riskReward: '1 : 2.46',
     confidence: 88,
     status: 'EXECUTED',
     timestamp: 'Yesterday 09:15 GMT',
-    analysisReasoning: 'London session liquidity sweep below 2635, retested H1 bullish order block with clean displacement.'
+    analysisReasoning: 'Illustrative London-session liquidity sweep and H1 bullish order-block retest; no market price is shown.'
   },
   {
     id: 'sig-102',
@@ -99,9 +96,6 @@ const samplePastSignals: TradingSignal[] = [
     direction: 'SELL',
     timeframe: 'M5 / M15',
     strategy: 'ICT Silver Bullet',
-    entryPrice: 43920,
-    stopLoss: 44010,
-    takeProfit: 43680,
     riskReward: '1 : 2.67',
     confidence: 85,
     status: 'EXECUTED',
@@ -609,14 +603,14 @@ export const Features: React.FC = () => {
                 <span>TRANSPARENT RECORD</span>
               </div>
               <h3 className="text-2xl sm:text-3xl font-bold text-[#E8F2EE]">
-                Signal History & Outcome Review
+                Illustrative Signal Examples
               </h3>
               <p className="text-sm text-[#A9BEB5]">
-                Members will be able to review recent signals, execution telemetry, and outcome analytics. Every trade proposal is logged with structural reasoning.
+                Example structure and filtering only. This public preview does not show current quotes or verified historical provider data.
               </p>
             </div>
             <div className="text-xs font-mono text-[#A9BEB5]">
-              Zero fabricated claims • Documented R:R
+              Illustrative examples • Not verified results
             </div>
           </div>
 

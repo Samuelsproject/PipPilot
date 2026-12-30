@@ -200,7 +200,7 @@ export const AnalyzeTradingResponse = zod.object({
  * @summary Check server-side market-data provider readiness
  */
 export const GetMarketDataStatusResponse = zod.object({
-  "providerId": zod.enum(['none', 'twelvedata']),
+  "providerId": zod.enum(['none', 'twelvedata', 'biquote']),
   "providerName": zod.string(),
   "connectionState": zod.enum(['connected', 'delayed', 'disconnected', 'configuration_required']),
   "dataMode": zod.enum(['live', 'delayed', 'unavailable']),
@@ -236,7 +236,7 @@ export const analyzeMarketDataResponseAnalysisSignalConfidenceMax = 100;
 
 
 export const AnalyzeMarketDataResponse = zod.object({
-  "providerId": zod.enum(['twelvedata']),
+  "providerId": zod.enum(['twelvedata', 'biquote']),
   "providerName": zod.string(),
   "providerSymbol": zod.string().nullable(),
   "providerExchange": zod.string().nullable(),
@@ -309,6 +309,51 @@ export const AnalyzeMarketDataResponse = zod.object({
   "explanation": zod.string()
 })
 })
+})
+
+
+/**
+ * Returns a licensed, freshness-checked Biquote quote for the authenticated workspace member.
+ * @summary Get a Biquote snapshot for an approved member
+ */
+export const getWorkspaceMarketSnapshotPathSymbolMax = 64;
+
+
+
+export const GetWorkspaceMarketSnapshotParams = zod.object({
+  "symbol": zod.coerce.string().min(1).max(getWorkspaceMarketSnapshotPathSymbolMax)
+})
+
+export const getWorkspaceMarketSnapshotResponseQuoteOnePriceExclusiveMin = 0;
+
+
+
+
+export const GetWorkspaceMarketSnapshotResponse = zod.object({
+  "providerId": zod.enum(['none', 'biquote']),
+  "providerName": zod.string(),
+  "symbol": zod.string(),
+  "providerSymbol": zod.string().nullable(),
+  "dataMode": zod.enum(['live', 'delayed', 'unavailable']),
+  "freshness": zod.enum(['fresh', 'stale', 'unavailable']),
+  "quote": zod.union([zod.object({
+  "symbol": zod.string(),
+  "exchange": zod.string().nullable(),
+  "price": zod.number().gt(getWorkspaceMarketSnapshotResponseQuoteOnePriceExclusiveMin),
+  "timestamp": zod.number().int().min(1).describe('Provider quote timestamp as Unix milliseconds'),
+  "marketOpen": zod.boolean().nullable()
+}),zod.null()]),
+  "lastSuccessfulUpdateAt": zod.number().int().nullable(),
+  "message": zod.string()
+})
+
+
+/**
+ * Validates the symbol allowlist for the disabled public landing compatibility route.
+ * The route never returns quote or OHLC data.
+ */
+export const GetLandingMarketSnapshotParams = zod.object({
+  "symbol": zod.enum(['XAUUSD', 'EURUSD', 'US30'])
 })
 
 

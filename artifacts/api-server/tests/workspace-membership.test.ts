@@ -8,6 +8,7 @@ import {
   DESIGNATED_ADMIN_EMAIL,
 } from "../src/lib/admin-supabase";
 import { MarketDataService } from "../src/lib/market-data/service";
+import { BiquoteDisplayService } from "../src/lib/market-data/biquote-display-service";
 import { createWorkspaceRouter } from "../src/routes/workspace";
 
 const MEMBER_ID = "22222222-2222-4222-8222-222222222222";
@@ -36,7 +37,7 @@ function makeUser(
   } as User;
 }
 
-function createHarness() {
+function createHarness(displayService?: BiquoteDisplayService) {
   const usersByToken = new Map<string, User>([
     ["active-token", makeUser(MEMBER_ID, "active")],
     ["pending-token", makeUser(MEMBER_ID, "pending")],
@@ -68,6 +69,7 @@ function createHarness() {
     createWorkspaceRouter(
       () => client,
       new MarketDataService({ env: {} }),
+      displayService ?? new BiquoteDisplayService({ env: {} }),
     ),
   );
   return { app, client, usersByToken };
@@ -122,6 +124,7 @@ describe("server-enforced workspace membership", () => {
       "/api/workspace/backtesting",
       "/api/workspace/records",
       "/api/workspace/market-data/status",
+      "/api/workspace/market-data/snapshot/XAUUSD",
     ];
 
     for (const path of protectedPaths) {
@@ -178,6 +181,67 @@ describe("server-enforced workspace membership", () => {
       .expect(503);
     expect(analysis.body.code).toBe("PROVIDER_NOT_CONFIGURED");
     expect(JSON.stringify(analysis.body)).not.toMatch(/api.?key|secret/i);
+  });
+
+  it("keeps member market snapshots behind verified active membership", async () => {
+    const { app } = createHarness();
+    await request(app)
+      .get("/api/workspace/market-data/snapshot/XAUUSD")
+      .expect(401);
+    await request(app)
+      .get("/api/workspace/market-data/snapshot/XAUUSD")
+      .set("Authorization", "Bearer pending-token")
+      .expect(403);
+    const active = await request(app)
+      .get("/api/workspace/market-data/snapshot/XAUUSD")
+      .set("Authorization", "Bearer active-token")
+      .expect(200);
+    expect(active.body).toMatchObject({
+      providerId: "none",
+      dataMode: "unavailable",
+      quote: null,
+    });
+  });
+
+  it("serves a valid delayed member snapshot only after active membership is verified", async () => {
+    const fetcher = vi.fn(async () => Response.json({
+      symbol: "XAUUSD",
+      bid: 2000,
+      ask: 2002,
+      timestamp: Date.now(),
+      marketState: "open",
+      feedMode: "delayed",
+    }));
+    const displayService = new BiquoteDisplayService({
+      env: {
+        MARKET_DATA_PUBLIC_DISPLAY_PROVIDER: "biquote",
+        BIQUOTE_EXTERNAL_DISPLAY_LICENSED: "true",
+        BIQUOTE_FEED_MODE: "delayed",
+      },
+      fetcher,
+    });
+    const { app } = createHarness(displayService);
+
+    await request(app)
+      .get("/api/workspace/market-data/snapshot/XAUUSD")
+      .expect(401);
+    await request(app)
+      .get("/api/workspace/market-data/snapshot/XAUUSD")
+      .set("Authorization", "Bearer pending-token")
+      .expect(403);
+    expect(fetcher).not.toHaveBeenCalled();
+
+    const active = await request(app)
+      .get("/api/workspace/market-data/snapshot/XAUUSD")
+      .set("Authorization", "Bearer active-token")
+      .expect(200);
+    expect(active.body).toMatchObject({
+      providerId: "biquote",
+      dataMode: "delayed",
+      freshness: "fresh",
+      quote: { price: 2001 },
+    });
+    expect(fetcher).toHaveBeenCalledTimes(1);
   });
 
   it("permits an approved administrator while returning NO TRADE without candle data", async () => {
